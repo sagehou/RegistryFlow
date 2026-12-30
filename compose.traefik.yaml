@@ -5,6 +5,7 @@ services:
       traefik.enable: "true"
       traefik.docker.network: "${TRAEFIK_NETWORK:-traefik}"
       traefik.http.routers.registryflow.entrypoints: websecure
+      traefik.http.routers.registryflow.service: registryflow
       traefik.http.routers.registryflow.tls: "true"
       traefik.http.routers.registryflow.rule: >-
         Host(`reg.example.com`) ||

@@ -34,9 +34,9 @@ enableH2C = false
 
 
 [rateLimit]
-# 每个IP每周期允许的请求数
+# 每个来源的令牌桶容量，每次请求消耗一个令牌，耗尽返回 429
 requestLimit = 5000
-# 限流周期（小时）
+# 从空桶匀速补满所需小时数
 periodHours = 3.0
 
 [security]

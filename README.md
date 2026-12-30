@@ -32,7 +32,7 @@ curl -fsS http://127.0.0.1:5500/ready
 docker pull 127.0.0.1:5500/library/hello-world:latest
 docker pull 127.0.0.1:5500/ghcr.io/oras-project/oras:latest
 docker pull 127.0.0.1:5500/registry.k8s.io/pause:3.10
-git clone http://127.0.0.1:5500/https://github.com/octocat/Hello-World.git
+git clone http://127.0.0.1:5500/github.com/octocat/Hello-World.git
 git -C Hello-World pull --ff-only
 curl -fL http://127.0.0.1:5500/https://raw.githubusercontent.com/octocat/Hello-World/master/README
 ```
@@ -67,7 +67,7 @@ curl -fL http://127.0.0.1:5500/https://raw.githubusercontent.com/octocat/Hello-W
 
 containerd 可通过 ns 选择源。路径首段包含点或端口时按仓库名处理，路径、ns、固定入口必须一致。冲突返回 400，未知域名返回 404（/ready 除外）。省略仓库前缀且没有 ns 时，共享入口只选 Docker Hub。不能靠镜像名猜测来源。Docker 的 registry-mirrors 仅用于 Docker Hub，其他源请显式加前缀或单独设置客户端镜像映射。
 
-将 config.toml 和 compose.traefik.yaml 的 example.com 域名同步替换为自己的域名，确保外部网络、DNS、websecure 入口和证书可用。默认服务允许匿名使用，请先配置来源限制与带宽策略。GitHub 完整 URL 模式需保留路径双斜杠，也可使用 /github.com/OWNER/REPO.git。不要向公共代理提交凭据。脚本中的下载地址可能被改写，运行前检查内容。
+将 config.toml 和 compose.traefik.yaml 的 example.com 域名同步替换为自己的域名，确保外部网络、DNS、websecure 入口和证书可用。默认服务允许匿名使用，请先配置来源限制与带宽策略。Git 推荐 /github.com/OWNER/REPO.git。部分客户端或反代会合并路径里的双斜杠，现兼容 /https://github.com/ 和 /https:/github.com/ 两种形式。不要向公共代理提交凭据。脚本中的下载地址可能被改写，运行前检查内容。
 
 ```sh
 docker compose -f compose.yaml -f compose.traefik.yaml up -d --pull always
@@ -102,3 +102,9 @@ REGISTRYFLOW_CONFIG=./runtime-config docker compose up -d --force-recreate
 ```
 
 使用 Node.js 24、Go 1.26。先构建前端生成 src/dist。Actions 还会构建容器并拉取真实镜像。packaging 目录提供 nFPM 模板，未发布系统安装包。
+
+## 运行维护
+
+- [Traefik 双域名管理后台](docs/admin.md#traefik-v3) 使用独立网络，两个路由分别绑定业务与管理服务。
+- rateLimit 是令牌桶。IPv4 按地址、IPv6 按 /64，共享同一来源的各代理路由配额。requestLimit 同时是初始容量和突发上限，periodHours 是从空桶匀速补满所需小时数。默认 5000 / 3 小时约每 2.16 秒恢复一个令牌。用尽立即返回 HTTP 429。最多保留 10000 个来源，满时淘汰最近最少使用的条目。重启后计数重置。
+- 镜像每 30 秒运行 /registryflow -healthcheck，直连 127.0.0.1:5000/ready，检查服务标识和就绪状态。修改监听地址或端口时，设置容器环境变量 HEALTH_ADDR 为相应的 host:port。连续三次失败标记 unhealthy，Docker 的 unless-stopped 不会仅因不健康而自动重启。Compose 日志轮转为 10 MiB × 3。

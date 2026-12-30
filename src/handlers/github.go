@@ -36,25 +36,19 @@ var blockedContentTypes = map[string]bool{
 	"application/xml":       true,
 }
 
-// GitHubProxyHandler GitHub代理处理器
-func (svc *Service) GitHubProxyHandler(c *gin.Context) {
-	rawPath := strings.TrimPrefix(c.Request.URL.RequestURI(), "/")
-
-	for strings.HasPrefix(rawPath, "/") {
-		rawPath = strings.TrimPrefix(rawPath, "/")
-	}
-
-	// 自动补全协议头
-	if !strings.HasPrefix(rawPath, "https://") {
-		if strings.HasPrefix(rawPath, "http:/") || strings.HasPrefix(rawPath, "https:/") {
-			rawPath = strings.Replace(rawPath, "http:/", "", 1)
-			rawPath = strings.Replace(rawPath, "https:/", "", 1)
-		} else if strings.HasPrefix(rawPath, "http://") {
-			rawPath = strings.TrimPrefix(rawPath, "http://")
+// DownloadTarget removes only the outer scheme. Proxies may fold its double slash.
+func DownloadTarget(path string) string {
+	raw := strings.TrimLeft(path, "/")
+	for _, scheme := range []string{"https:/", "http:/"} {
+		if rest, ok := strings.CutPrefix(raw, scheme); ok {
+			return strings.TrimPrefix(rest, "/")
 		}
-		rawPath = "https://" + rawPath
 	}
+	return raw
+}
 
+func (svc *Service) GitHubProxyHandler(c *gin.Context) {
+	rawPath := "https://" + DownloadTarget(c.Request.URL.RequestURI())
 	matches := CheckGitHubURL(rawPath)
 	if matches != nil {
 		if allowed, reason := svc.access.CheckGitHubAccess(matches); !allowed {

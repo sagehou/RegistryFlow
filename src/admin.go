@@ -7,12 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hubproxy/utils"
 	"io"
 	"io/fs"
 	"log"
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -90,7 +92,9 @@ func adminHandler(m *manager, password string) http.Handler {
 	mux.HandleFunc("POST /api/v1/history/{id}/rollback", m.change)
 	mux.HandleFunc("GET /api/v1/metrics", metrics)
 	expected := sha256.Sum256([]byte(password))
-	failures := rate.NewLimiter(rate.Every(3*time.Second), 10)
+	failures := utils.NewLoginLimiter()
+	global := rate.NewLimiter(10, 100)
+	trusted, _ := netip.ParseAddr(os.Getenv("ADMIN_TRUSTED_PROXY_IP"))
 	var mu sync.Mutex
 	sessions := map[string]time.Time{}
 	files, _ := fs.Sub(staticFiles, "dist/admin")
@@ -119,7 +123,8 @@ func adminHandler(m *manager, password string) http.Handler {
 			}
 			got := sha256.Sum256([]byte(r.PostForm.Get("password")))
 			if r.PostForm.Get("username") != "admin" || subtle.ConstantTimeCompare(expected[:], got[:]) != 1 {
-				if !failures.Allow() {
+				bucket, _ := failures.GetLimiter(loginIP(r, trusted))
+				if !bucket.Allow() || !global.Allow() {
 					problem(w, 429, "too_many_attempts")
 					return
 				}
@@ -376,4 +381,19 @@ func (m *manager) edit(data []byte, id, match string, validate bool) (int, map[s
 	}
 	g := m.active.Load()
 	return 200, map[string]any{"valid": true, "revision": g.version, "changed": g != current}, g.etag
+}
+
+// Only accept the last hop appended by the explicitly pinned Traefik peer.
+func loginIP(r *http.Request, trusted netip.Addr) string {
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	if trusted.IsValid() && peer.Addr().Unmap() == trusted.Unmap() {
+		chain := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+		if ip, err := netip.ParseAddr(strings.TrimSpace(chain[strings.LastIndex(chain, ",")+1:])); err == nil {
+			return ip.Unmap().String()
+		}
+	}
+	return peer.Addr().Unmap().String()
 }

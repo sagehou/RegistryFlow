@@ -279,3 +279,25 @@ func TestAdminFormLogin(t *testing.T) {
 		requireCode(t, w, want)
 	}
 }
+
+func TestLoginFailureIsolation(t *testing.T) {
+	t.Setenv("ADMIN_TRUSTED_PROXY_IP", "10.1.1.1")
+	_, h := adminTest(t, shared)
+	attempt := func(peer, forwarded, password string) int {
+		r := httptest.NewRequest("POST", adminBase+"login", strings.NewReader("username=admin&password="+password))
+		r.RemoteAddr = peer + ":1000"
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("X-Forwarded-For", forwarded)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	for range 10 {
+		if attempt("10.1.1.1", "192.0.2.3", "wrong") != 401 {
+			t.Fatal("early limit")
+		}
+	}
+	if attempt("10.1.1.1", "192.0.2.5, 192.0.2.3", "wrong") != 429 || attempt("10.1.1.1", "192.0.2.5", "wrong") != 401 || attempt("192.0.2.3", "192.0.2.5", "wrong") != 429 || attempt("192.0.2.3", "", testPassword) != 303 {
+		t.Fatal("unexpected throttle scope")
+	}
+}
