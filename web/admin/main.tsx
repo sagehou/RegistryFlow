@@ -3,7 +3,8 @@ import { createRoot } from "react-dom/client";
 import {
   Layers,
   ChartColumn,
-  Boxes,
+  PanelLeft,
+  X,
   ShieldCheck,
   History,
   FileCode,
@@ -47,13 +48,23 @@ const icons = [
   History,
   Settings,
 ];
+function Logo() {
+  return (
+    <svg className="logo" viewBox="0 0 32 32" aria-hidden="true">
+      <path
+        fill="currentColor"
+        d="M2 8 16 0l14 8-5 3-9-5-9 5v11l-5-3zM10 13l7-4 5 3-7 4v12l-5-3zM18 18l12-7v12l-12 7z"
+      />
+    </svg>
+  );
+}
 function Login() {
   const [show, toggle] = useState(false);
   return (
     <form action="/api/v1/login" method="post">
-      <Boxes size={50} />
+      <Logo />
       <h1>登录管理后台</h1>
-      <small>RegistryFlow</small>
+      <small>使用 RegistryFlow 管理员账号登录</small>
       <label>
         用户名
         <input
@@ -174,6 +185,7 @@ function Dashboard({
     }
     commit(stringify(doc));
   }
+  const [menu, toggleMenu] = useState(false);
   const [modules, change] = useState(cfg.modules);
   const [lists, update] = useState({
     security: cfg.security,
@@ -192,7 +204,8 @@ function Dashboard({
       <div className="bar">
         <small>{status.managed ? "admin" : "admin · 只读"}</small>
         <button onClick={() => show(true)} aria-label="搜索">
-          <Search /> Ctrl K
+          <Search /> <span>搜索页面</span>
+          <kbd>Ctrl K</kbd>
         </button>
         <button
           aria-label="注销"
@@ -208,14 +221,25 @@ function Dashboard({
           <LogOut />
         </button>
       </div>
-      <nav>
+      <button
+        className="mobileMenu"
+        aria-label="导航"
+        onClick={() => toggleMenu(!menu)}
+      >
+        {menu ? <X /> : <PanelLeft />}
+      </button>
+      {menu && <div className="scrim" onClick={() => toggleMenu(false)} />}
+      <nav className={menu ? "expanded" : ""}>
         {pages.map((name, i) => {
           const Icon = icons[i];
           return (
             <button
               key={name}
               className={page === i ? "selected" : ""}
-              onClick={() => navigate(i)}
+              onClick={() => {
+                toggleMenu(false);
+                navigate(i);
+              }}
             >
               <Icon />
               {name}
@@ -229,18 +253,33 @@ function Dashboard({
           · r{status.revision}
         </small>
       </nav>
-      <main>
+      <main data-page={page}>
         <div className="line">
-          <h1>{pages[page]}</h1>
+          <div>
+            <h1>{pages[page]}</h1>
+            <small>
+              {
+                [
+                  "查看代理运行状态与仓库配置",
+                  "选择允许使用的代理功能",
+                  "管理共享入口、独立域名与上游地址",
+                  "设置来源 IP 与仓库访问范围",
+                  "检查并更新运行中的 TOML 配置",
+                  "查看最近十份配置快照，按需恢复",
+                  "查看当前实例与管理模式",
+                ][page]
+              }
+            </small>
+          </div>
           <button
             className="right"
             aria-label="刷新"
             onClick={() => {
-              if (confirm("刷新并丢弃未保存的修改？"))
+              if (page === 0 || confirm("刷新并丢弃未保存的修改？"))
                 refresh().catch((e) => toast.error(String(e)));
             }}
           >
-            <RefreshCw />
+            <RefreshCw /> <span>刷新</span>
           </button>
         </div>
         {stale && (
@@ -468,7 +507,7 @@ function App() {
   return (
     <>
       <header>
-        <Boxes size={26} />
+        <Logo />
         RegistryFlow
         <button
           aria-label="切换主题"

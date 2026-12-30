@@ -7,7 +7,7 @@ import { getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import { DndContext, closestCenter } from "@dnd-kit/core";
 import { SortableContext, arrayMove, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Box, Copy } from "lucide-react";
+import { GripVertical, Box, Copy, ChevronRight, Globe, X } from "lucide-react";
 import { toast } from "sonner";
 import { siGithub, siDocker, siKubernetes } from "simple-icons";
 import type { Config, Registry } from "./api";
@@ -85,7 +85,11 @@ function Row({
         </button>
       </td>
       <td>{reg.upstream}</td>
-      <td>{!reg.enabled ? "○ 已禁用" : enabled ? "● 已启用" : "模块已停用"}</td>
+      <td>
+        <span className={reg.enabled && enabled ? "badge on" : "badge"}>
+          {!reg.enabled ? "已禁用" : enabled ? "已启用" : "模块已停用"}
+        </span>
+      </td>
     </tr>
   );
 }
@@ -121,12 +125,14 @@ export function Registries({
   const shared = id === "shared";
   const hosts = draft?.hosts || [];
   return (
-    <>
+    <section className="catalog">
       <div className="line">
-        <h3>镜像仓库</h3>
+        <h3>
+          {compact ? "镜像仓库" : "仓库列表"} <small>{all.length}</small>
+        </h3>
         {compact ? (
           <button className="right" onClick={open}>
-            管理仓库 →
+            管理仓库 <ChevronRight />
           </button>
         ) : (
           <input
@@ -150,7 +156,9 @@ export function Registries({
             });
           }}
         >
-          共享入口　{cfg.sharedHosts?.join(", ") || "未配置"}　编辑
+          <Globe />
+          共享入口 <b>{cfg.sharedHosts?.join(", ") || "未配置"}</b>
+          <span className="right">编辑</span>
         </button>
       )}
       <DndContext
@@ -171,7 +179,7 @@ export function Registries({
             <table>
               <thead>
                 <tr>
-                  <th>名称</th>
+                  <th>仓库</th>
                   <th>上游地址</th>
                   <th>状态</th>
                 </tr>
@@ -204,6 +212,13 @@ export function Registries({
           }}
         >
           <aside role="dialog" aria-label="编辑镜像仓库">
+            <button
+              className="close"
+              aria-label="关闭"
+              onClick={() => set(undefined)}
+            >
+              <X />
+            </button>
             <h2>{shared ? "共享入口" : "编辑镜像仓库"}</h2>
             <fieldset disabled={locked}>
               {!shared && (
@@ -288,6 +303,6 @@ export function Registries({
           </aside>
         </div>
       )}
-    </>
+    </section>
   );
 }
