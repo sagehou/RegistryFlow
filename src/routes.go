@@ -1,29 +1,14 @@
 package main
 
 import (
-	"fmt"
 	"net"
+	"net/url"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	"hubproxy/config"
 	"hubproxy/handlers"
 )
-
-func validateRoutes(cfg *config.AppConfig) error {
-	if len(cfg.Routes) == 0 {
-		return fmt.Errorf("missing [routes]")
-	}
-	for host, target := range cfg.Routes {
-		if host == "" || strings.ToLower(host) != host || strings.ContainsAny(host, " /:*") {
-			return fmt.Errorf("invalid host %q", host)
-		}
-		if target != "auto" && target != "docker.io" && !cfg.Registries[target].Enabled {
-			return fmt.Errorf("%s: unknown or disabled registry %q", host, target)
-		}
-	}
-	return nil
-}
 
 func hostGate(cfg *config.AppConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -32,7 +17,7 @@ func hostGate(cfg *config.AppConfig) gin.HandlerFunc {
 			host = h
 		}
 		target, ok := cfg.Routes[strings.ToLower(host)]
-		if !ok && c.Request.URL.Path != "/ready" {
+		if (!ok || (target != "auto" && !cfg.Registries[target].Enabled)) && c.Request.URL.Path != "/ready" {
 			c.AbortWithStatus(404)
 			return
 		}
@@ -58,6 +43,9 @@ func resolve(cfg *config.AppConfig, target, ns, path string) (string, bool) {
 	if ns != "" && ns != target {
 		return "", false
 	}
+	if !cfg.Registries[target].Enabled {
+		return "", false
+	}
 	if target == "docker.io" {
 		head, _, _ := strings.Cut(path, "/")
 		if strings.ContainsAny(head, ".:") {
@@ -65,17 +53,18 @@ func resolve(cfg *config.AppConfig, target, ns, path string) (string, bool) {
 		}
 		return path, true
 	}
-	if !cfg.Registries[target].Enabled {
-		return "", false
-	}
 	return target + "/" + path, true
 }
 
-func registry(cfg *config.AppConfig) gin.HandlerFunc {
+func registry(cfg *config.AppConfig, svc *handlers.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		u := c.Request.URL
 		if u.Path != "/v2/" {
-			q := u.Query()
+			q, err := url.ParseQuery(u.RawQuery)
+			if err != nil {
+				c.AbortWithStatus(400)
+				return
+			}
 			p, ok := resolve(cfg, c.GetString("target"), q.Get("ns"), strings.TrimPrefix(u.Path, "/v2/"))
 			if !ok || len(q["ns"]) > 1 {
 				c.AbortWithStatus(400)
@@ -85,12 +74,12 @@ func registry(cfg *config.AppConfig) gin.HandlerFunc {
 			u.RawQuery = q.Encode()
 			u.Path, u.RawPath = "/v2/"+p, ""
 		}
-		handlers.ProxyDockerRegistryGin(c)
+		svc.ProxyDockerRegistryGin(c)
 	}
 }
 
 // Only expose Git's read-only smart HTTP endpoints. Never accept receive-pack.
-func downloadGate(cfg *config.AppConfig) gin.HandlerFunc {
+func downloadGate(cfg *config.AppConfig, svc *handlers.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		r := c.Request
 		raw := strings.TrimLeft(r.URL.Path, "/")
@@ -118,6 +107,6 @@ func downloadGate(cfg *config.AppConfig) gin.HandlerFunc {
 			c.Status(404)
 			return
 		}
-		handlers.GitHubProxyHandler(c)
+		svc.GitHubProxyHandler(c)
 	}
 }

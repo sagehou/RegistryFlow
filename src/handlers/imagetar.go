@@ -26,8 +26,6 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/partial"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/types"
-	"hubproxy/config"
-	"hubproxy/utils"
 )
 
 // DebounceEntry 防抖条目
@@ -127,17 +125,6 @@ func getClientIdentity(c *gin.Context) (string, string) {
 	return ip, userAgent
 }
 
-var (
-	singleImageDebouncer *DownloadDebouncer
-	batchImageDebouncer  *DownloadDebouncer
-)
-
-// InitDebouncer 初始化防抖器
-func InitDebouncer() {
-	singleImageDebouncer = NewDownloadDebouncer(5 * time.Second)
-	batchImageDebouncer = NewDownloadDebouncer(60 * time.Second)
-}
-
 type BatchDownloadRequest struct {
 	Images              []string
 	Platform            string
@@ -232,36 +219,19 @@ var singleDownloadTokens = newTokenStore[SingleDownloadRequest]()
 
 // ImageStreamer 镜像流式下载器
 type ImageStreamer struct {
+	service       *Service
 	concurrency   int
 	remoteOptions []remote.Option
 }
 
-// ImageStreamerConfig 下载器配置
-type ImageStreamerConfig struct {
-	Concurrency int
-}
-
-// NewImageStreamer 创建镜像下载器
-func NewImageStreamer(cfg *ImageStreamerConfig) *ImageStreamer {
-	if cfg == nil {
-		cfg = &ImageStreamerConfig{}
-	}
-
-	concurrency := cfg.Concurrency
-	if concurrency <= 0 {
-		appCfg := config.GetConfig()
-		concurrency = appCfg.Download.MaxImages
-		if concurrency <= 0 {
-			concurrency = 10
-		}
-	}
-
+func (svc *Service) newStreamer() *ImageStreamer {
+	concurrency := svc.cfg.Download.MaxImages
 	remoteOptions := []remote.Option{
 		remote.WithAuth(authn.Anonymous),
-		remote.WithTransport(utils.GetGlobalHTTPClient().Transport),
+		remote.WithTransport(svc.client.Transport),
 	}
 
-	return &ImageStreamer{
+	return &ImageStreamer{service: svc,
 		concurrency:   concurrency,
 		remoteOptions: remoteOptions,
 	}
@@ -305,6 +275,24 @@ func (is *ImageStreamer) StreamImageToWriter(ctx context.Context, imageRef strin
 
 // getImageDescriptor 获取镜像描述符
 func (is *ImageStreamer) getImageDescriptor(ref name.Reference, options []remote.Option) (*remote.Descriptor, error) {
+	id := registryID(ref)
+	if reg, ok := is.service.cfg.Registries[id]; ok {
+		if !reg.Enabled {
+			return nil, fmt.Errorf("registry disabled: %s", id)
+		}
+		repo, err := name.NewRepository(reg.Upstream + "/" + ref.Context().RepositoryStr())
+		if err != nil {
+			return nil, err
+		}
+		switch ref.(type) {
+		case name.Digest:
+			ref = repo.Digest(ref.Identifier())
+		default:
+			ref = repo.Tag(ref.Identifier())
+		}
+	} else if is.service.cfg.Schema == 2 {
+		return nil, fmt.Errorf("unknown registry: %s", id)
+	}
 	return remote.Get(ref, options...)
 }
 
@@ -690,14 +678,6 @@ func (is *ImageStreamer) selectPlatformImage(desc *remote.Descriptor, options *S
 	return img, nil
 }
 
-var globalImageStreamer *ImageStreamer
-
-// InitImageStreamer 初始化镜像下载器
-func InitImageStreamer() {
-	globalImageStreamer = NewImageStreamer(nil)
-}
-
-// formatPlatformText 格式化平台文本
 func formatPlatformText(platform string) string {
 	if platform == "" {
 		return "自动选择"
@@ -706,13 +686,13 @@ func formatPlatformText(platform string) string {
 }
 
 // InitImageTarRoutes 初始化镜像下载路由
-func InitImageTarRoutes(router *gin.Engine) {
+func (svc *Service) InitImageTarRoutes(router *gin.Engine) {
 	imageAPI := router.Group("/api/image")
 	{
-		imageAPI.GET("/download", handleDirectImageDownload)
-		imageAPI.GET("/info", handleImageInfo)
-		imageAPI.GET("/batch", handleSimpleBatchDownload)
-		imageAPI.POST("/batch", handleSimpleBatchDownload)
+		imageAPI.GET("/download", svc.handleDirectImageDownload)
+		imageAPI.GET("/info", svc.handleImageInfo)
+		imageAPI.GET("/batch", svc.handleSimpleBatchDownload)
+		imageAPI.POST("/batch", svc.handleSimpleBatchDownload)
 	}
 }
 
@@ -722,7 +702,7 @@ func resolveImageRef(c *gin.Context) string {
 }
 
 // handleDirectImageDownload 处理单镜像下载
-func handleDirectImageDownload(c *gin.Context) {
+func (svc *Service) handleDirectImageDownload(c *gin.Context) {
 	imageRef := resolveImageRef(c)
 	if imageRef == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少镜像参数"})
@@ -743,7 +723,7 @@ func handleDirectImageDownload(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "镜像引用格式错误: " + err.Error()})
 		return
 	}
-	if allowed, reason := utils.GlobalAccessController.CheckDockerAccess(imageRef); !allowed {
+	if allowed, reason := svc.checkOffline(imageRef); !allowed {
 		c.JSON(http.StatusForbidden, gin.H{"error": reason})
 		return
 	}
@@ -752,7 +732,7 @@ func handleDirectImageDownload(c *gin.Context) {
 		userID := getUserID(c)
 		contentKey := generateContentFingerprint([]string{imageRef}, platform)
 
-		if !singleImageDebouncer.ShouldAllow(userID, contentKey) {
+		if !svc.single.ShouldAllow(userID, contentKey) {
 			c.JSON(http.StatusTooManyRequests, gin.H{
 				"error":       "请求过于频繁，请稍后再试",
 				"retry_after": 5,
@@ -794,7 +774,7 @@ func handleDirectImageDownload(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "下载令牌与镜像不匹配"})
 		return
 	}
-	if allowed, reason := utils.GlobalAccessController.CheckDockerAccess(req.Image); !allowed {
+	if allowed, reason := svc.checkOffline(req.Image); !allowed {
 		c.JSON(http.StatusForbidden, gin.H{"error": reason})
 		return
 	}
@@ -808,14 +788,14 @@ func handleDirectImageDownload(c *gin.Context) {
 	ctx := c.Request.Context()
 	log.Printf("下载镜像: %s (平台: %s)", req.Image, formatPlatformText(req.Platform))
 
-	if err := globalImageStreamer.StreamImageToGin(ctx, req.Image, c, options); err != nil {
+	if err := svc.streamer.StreamImageToGin(ctx, req.Image, c, options); err != nil {
 		writeDownloadError(c, err, "镜像下载失败")
 		return
 	}
 }
 
 // handleSimpleBatchDownload 处理批量下载
-func handleSimpleBatchDownload(c *gin.Context) {
+func (svc *Service) handleSimpleBatchDownload(c *gin.Context) {
 	if c.Request.Method == http.MethodGet {
 		token := c.Query("token")
 		if token == "" {
@@ -842,12 +822,22 @@ func handleSimpleBatchDownload(c *gin.Context) {
 		}
 
 		ctx := c.Request.Context()
+		if len(req.Images) > svc.cfg.Download.MaxImages {
+			c.AbortWithStatus(400)
+			return
+		}
+		for _, image := range req.Images {
+			if ok, _ := svc.checkOffline(image); !ok {
+				c.AbortWithStatus(403)
+				return
+			}
+		}
 		log.Printf("批量下载 %d 个镜像 (平台: %s)", len(req.Images), formatPlatformText(req.Platform))
 
 		filename := fmt.Sprintf("batch_%d_images.tar", len(req.Images))
 		setDownloadHeaders(c, filename, options.Compression)
 
-		if err := globalImageStreamer.StreamMultipleImages(ctx, req.Images, c.Writer, options); err != nil {
+		if err := svc.streamer.StreamMultipleImages(ctx, req.Images, c.Writer, options); err != nil {
 			writeDownloadError(c, err, "批量镜像下载失败")
 			return
 		}
@@ -875,7 +865,7 @@ func handleSimpleBatchDownload(c *gin.Context) {
 		return
 	}
 	for _, imageRef := range req.Images {
-		if allowed, reason := utils.GlobalAccessController.CheckDockerAccess(imageRef); !allowed {
+		if allowed, reason := svc.checkOffline(imageRef); !allowed {
 			c.JSON(http.StatusForbidden, gin.H{"error": reason})
 			return
 		}
@@ -887,13 +877,13 @@ func handleSimpleBatchDownload(c *gin.Context) {
 		}
 	}
 	for _, imageRef := range req.Images {
-		if allowed, reason := utils.GlobalAccessController.CheckDockerAccess(imageRef); !allowed {
+		if allowed, reason := svc.checkOffline(imageRef); !allowed {
 			c.JSON(http.StatusForbidden, gin.H{"error": reason})
 			return
 		}
 	}
 
-	cfg := config.GetConfig()
+	cfg := svc.cfg
 	if len(req.Images) > cfg.Download.MaxImages {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error": fmt.Sprintf("镜像数量超过限制，最大允许: %d", cfg.Download.MaxImages),
@@ -904,7 +894,7 @@ func handleSimpleBatchDownload(c *gin.Context) {
 	userID := getUserID(c)
 	contentKey := generateContentFingerprint(req.Images, req.Platform)
 
-	if !batchImageDebouncer.ShouldAllow(userID, contentKey) {
+	if !svc.batch.ShouldAllow(userID, contentKey) {
 		c.JSON(http.StatusTooManyRequests, gin.H{
 			"error":       "批量下载请求过于频繁，请稍后再试",
 			"retry_after": 60,
@@ -933,7 +923,7 @@ func handleSimpleBatchDownload(c *gin.Context) {
 }
 
 // handleImageInfo 处理镜像信息查询
-func handleImageInfo(c *gin.Context) {
+func (svc *Service) handleImageInfo(c *gin.Context) {
 	imageRef := resolveImageRef(c)
 	if imageRef == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少镜像参数"})
@@ -951,15 +941,15 @@ func handleImageInfo(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "镜像引用格式错误: " + err.Error()})
 		return
 	}
-	if allowed, reason := utils.GlobalAccessController.CheckDockerAccess(imageRef); !allowed {
+	if allowed, reason := svc.checkOffline(imageRef); !allowed {
 		c.JSON(http.StatusForbidden, gin.H{"error": reason})
 		return
 	}
 
 	ctx := c.Request.Context()
-	contextOptions := append(globalImageStreamer.remoteOptions, remote.WithContext(ctx))
+	contextOptions := append(svc.streamer.remoteOptions, remote.WithContext(ctx))
 
-	desc, err := globalImageStreamer.getImageDescriptor(ref, contextOptions)
+	desc, err := svc.streamer.getImageDescriptor(ref, contextOptions)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取镜像信息失败: " + err.Error()})
 		return

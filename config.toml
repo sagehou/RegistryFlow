@@ -1,3 +1,7 @@
+schema = 2
+# 同一个入口可代理全部启用的仓库；省略前缀时使用 docker.io。
+sharedHosts = ["localhost", "127.0.0.1", "reg.example.com"]
+
 [modules]
 github = true
 git = true
@@ -6,18 +10,13 @@ registry = true
 offline = true
 search = true
 
-[routes]
-"localhost" = "auto"
-"127.0.0.1" = "auto"
-"reg.example.com" = "auto"
-"reg-dockerhub.example.com" = "docker.io"
-"reg-ghcr.example.com" = "ghcr.io"
-"reg-gcr.example.com" = "gcr.io"
-"reg-quay.example.com" = "quay.io"
-"reg-k8s.example.com" = "registry.k8s.io"
-"reg-mcr.example.com" = "mcr.microsoft.com"
+[registries."docker.io"]
+hosts = ["reg-dockerhub.example.com"]
+upstream = "registry-1.docker.io"
+enabled = true
 
 [registries."mcr.microsoft.com"]
+hosts = ["reg-mcr.example.com"]
 upstream = "mcr.microsoft.com"
 authType = "anonymous"
 enabled = true
@@ -72,10 +71,10 @@ proxy = ""
 maxImages = 10
 
 # Registry映射配置，支持多种镜像仓库上游
-[registries]
 
 # GitHub Container Registry
 [registries."ghcr.io"]
+hosts = ["reg-ghcr.example.com"]
 upstream = "ghcr.io"
 authHost = "ghcr.io/token"
 authType = "github"
@@ -83,6 +82,7 @@ enabled = true
 
 # Google Container Registry
 [registries."gcr.io"]
+hosts = ["reg-gcr.example.com"]
 upstream = "gcr.io"
 authHost = "gcr.io/v2/token"
 authType = "google"
@@ -90,6 +90,7 @@ enabled = true
 
 # Quay.io Container Registry
 [registries."quay.io"]
+hosts = ["reg-quay.example.com"]
 upstream = "quay.io"
 authHost = "quay.io/v2/auth"
 authType = "quay"
@@ -97,6 +98,7 @@ enabled = true
 
 # Kubernetes Container Registry
 [registries."registry.k8s.io"]
+hosts = ["reg-k8s.example.com"]
 upstream = "registry.k8s.io"
 authHost = "registry.k8s.io"
 authType = "anonymous"

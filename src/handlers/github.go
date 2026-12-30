@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"hubproxy/config"
+
 	"hubproxy/utils"
 )
 
@@ -37,7 +37,7 @@ var blockedContentTypes = map[string]bool{
 }
 
 // GitHubProxyHandler GitHub代理处理器
-func GitHubProxyHandler(c *gin.Context) {
+func (svc *Service) GitHubProxyHandler(c *gin.Context) {
 	rawPath := strings.TrimPrefix(c.Request.URL.RequestURI(), "/")
 
 	for strings.HasPrefix(rawPath, "/") {
@@ -57,7 +57,7 @@ func GitHubProxyHandler(c *gin.Context) {
 
 	matches := CheckGitHubURL(rawPath)
 	if matches != nil {
-		if allowed, reason := utils.GlobalAccessController.CheckGitHubAccess(matches); !allowed {
+		if allowed, reason := svc.access.CheckGitHubAccess(matches); !allowed {
 			var repoPath string
 			if len(matches) >= 2 {
 				username := matches[0]
@@ -78,7 +78,7 @@ func GitHubProxyHandler(c *gin.Context) {
 		rawPath = strings.Replace(rawPath, "/blob/", "/raw/", 1)
 	}
 
-	ProxyGitHubRequest(c, rawPath)
+	svc.ProxyGitHubRequest(c, rawPath)
 }
 
 // CheckGitHubURL 检查URL是否匹配GitHub模式
@@ -92,12 +92,12 @@ func CheckGitHubURL(u string) []string {
 }
 
 // ProxyGitHubRequest 代理GitHub请求
-func ProxyGitHubRequest(c *gin.Context, u string) {
-	proxyGitHubWithRedirect(c, u, 0)
+func (svc *Service) ProxyGitHubRequest(c *gin.Context, u string) {
+	svc.proxyGitHubWithRedirect(c, u, 0)
 }
 
 // proxyGitHubWithRedirect 带重定向的GitHub代理请求
-func proxyGitHubWithRedirect(c *gin.Context, u string, redirectCount int) {
+func (svc *Service) proxyGitHubWithRedirect(c *gin.Context, u string, redirectCount int) {
 	const maxRedirects = 20
 	if redirectCount > maxRedirects {
 		c.String(http.StatusLoopDetected, "重定向次数过多，可能存在循环重定向")
@@ -122,7 +122,7 @@ func proxyGitHubWithRedirect(c *gin.Context, u string, redirectCount int) {
 		req.Header.Del(key)
 	}
 
-	resp, err := utils.GetGlobalHTTPClient().Do(req)
+	resp, err := svc.client.Do(req)
 	if err != nil {
 		c.String(http.StatusInternalServerError, fmt.Sprintf("server error %v", err))
 		return
@@ -145,7 +145,7 @@ func proxyGitHubWithRedirect(c *gin.Context, u string, redirectCount int) {
 	}
 
 	// 检查文件大小限制
-	cfg := config.GetConfig()
+	cfg := svc.cfg
 	if contentLength := resp.Header.Get("Content-Length"); contentLength != "" {
 		if size, err := strconv.ParseInt(contentLength, 10, 64); err == nil && size > cfg.Server.FileSize {
 			c.String(http.StatusRequestEntityTooLarge,
@@ -198,7 +198,7 @@ func proxyGitHubWithRedirect(c *gin.Context, u string, redirectCount int) {
 			if CheckGitHubURL(location) != nil {
 				c.Header("Location", "/"+location)
 			} else {
-				proxyGitHubWithRedirect(c, location, redirectCount+1)
+				svc.proxyGitHubWithRedirect(c, location, redirectCount+1)
 				return
 			}
 		}
@@ -222,7 +222,7 @@ func proxyGitHubWithRedirect(c *gin.Context, u string, redirectCount int) {
 			if CheckGitHubURL(location) != nil {
 				c.Header("Location", "/"+location)
 			} else {
-				proxyGitHubWithRedirect(c, location, redirectCount+1)
+				svc.proxyGitHubWithRedirect(c, location, redirectCount+1)
 				return
 			}
 		}

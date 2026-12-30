@@ -16,6 +16,7 @@ const (
 
 // AccessController 统一访问控制器
 type AccessController struct {
+	Config *config.AppConfig
 }
 
 // DockerImageInfo Docker镜像信息
@@ -25,9 +26,6 @@ type DockerImageInfo struct {
 	Tag        string
 	FullName   string
 }
-
-// GlobalAccessController 全局访问控制器实例
-var GlobalAccessController = &AccessController{}
 
 // ParseDockerImage 解析Docker镜像名称
 func (ac *AccessController) ParseDockerImage(image string) DockerImageInfo {
@@ -79,7 +77,7 @@ func (ac *AccessController) ParseDockerImage(image string) DockerImageInfo {
 
 // CheckDockerAccess 检查Docker镜像访问权限
 func (ac *AccessController) CheckDockerAccess(image string) (allowed bool, reason string) {
-	cfg := config.GetConfig()
+	cfg := ac.Config
 
 	imageInfo := ac.ParseDockerImage(image)
 
@@ -104,7 +102,7 @@ func (ac *AccessController) CheckGitHubAccess(matches []string) (allowed bool, r
 		return false, "无效的GitHub仓库格式"
 	}
 
-	cfg := config.GetConfig()
+	cfg := ac.Config
 
 	if len(cfg.Access.WhiteList) > 0 && !ac.checkList(matches, cfg.Access.WhiteList) {
 		return false, "不在GitHub仓库白名单内"

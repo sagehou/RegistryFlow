@@ -35,7 +35,7 @@ curl -fL http://127.0.0.1:5500/https://raw.githubusercontent.com/octocat/Hello-W
 
 ## 模块与配置
 
-编辑根目录 config.toml 后执行 `docker compose up -d --force-recreate`。文件须能由容器 UID 65532 读取。以下开关默认开启，设为 false 可关闭。GET /api/modules 返回模块生效状态。
+编辑 config.toml 后服务会热加载。建议使用下方目录挂载方式，避免编辑器替换文件后容器继续读取旧文件。文件须能由容器 UID 65532 读取。以下开关默认开启，设为 false 可关闭。GET /api/modules 返回模块生效状态。
 
 | 配置 | 服务 |
 | --- | --- |
@@ -48,11 +48,20 @@ curl -fL http://127.0.0.1:5500/https://raw.githubusercontent.com/octocat/Hello-W
 | server.enableFrontend | Vue 网页，关闭不影响 API |
 | tokenCache.enabled | 上游内存缓存 |
 
-独立开关按服务隔离。例如关闭 registry 不会停掉独立的离线打包功能。GHCR 等非 Docker Hub 上游可在 registries 对应条目中设置 enabled=false，同时移除指向它的固定 routes 项，防止错误配置启动。Docker Hub 为 auto 默认源。内存缓存按 TTL 过期，未设全局字节上限。
+独立开关按服务隔离。例如关闭 registry 不会停掉独立的离线打包功能。单个仓库只需设置 enabled=false，保留 hosts。该仓库的固定入口、共享路径、ns、令牌与离线打包将被拒绝。Docker Hub 为 auto 默认源。内存缓存按 TTL 过期，未设全局字节上限。
 
 ## 多域名与 Traefik
 
-[routes] 的键为小写域名。auto 根据路径前缀或 containerd 的 ns 参数选择仓库，固定域名直接对应一个仓库。冲突返回 400，未知域名返回 404（/ready 除外）。镜像仓库前缀必须已配置，含点的路径首段按域名处理。
+同域名示例见 [config.toml](config.toml)。把共享域名只写一次，放在顶层 sharedHosts 中。仓库自己的 hosts 仅用于独占域名，可省略或设为空数组。一个域名不能同时是共享入口和固定入口，多个仓库也不能独占同一个域名。示例中的域名请自行替换。
+
+| 请求 | 上游 |
+| --- | --- |
+| `reg.example.com/library/alpine:latest` | Docker Hub |
+| `reg.example.com/ghcr.io/oras-project/oras:latest` | GHCR |
+| `reg.example.com/registry.k8s.io/pause:3.10` | Kubernetes |
+| `reg-ghcr.example.com/oras-project/oras:latest` | GHCR 独占入口 |
+
+containerd 可通过 ns 选择源。路径首段包含点或端口时按仓库名处理，路径、ns、固定入口必须一致。冲突返回 400，未知域名返回 404（/ready 除外）。省略仓库前缀且没有 ns 时，共享入口只选 Docker Hub。不能靠镜像名猜测来源。Docker 的 registry-mirrors 仅用于 Docker Hub，其他源请显式加前缀或单独设置客户端镜像映射。
 
 将 config.toml 和 compose.traefik.yaml 的 example.com 域名同步替换为自己的域名，确保外部网络、DNS、websecure 入口和证书可用。默认服务允许匿名使用，请先配置来源限制与带宽策略。GitHub 完整 URL 模式需保留路径双斜杠，也可使用 /github.com/OWNER/REPO.git。不要向公共代理提交凭据。脚本中的下载地址可能被改写，运行前检查内容。
 
@@ -61,6 +70,24 @@ docker compose -f compose.yaml -f compose.traefik.yaml up -d --pull always
 docker pull reg-ghcr.example.com/oras-project/oras:latest
 docker compose -f compose.yaml -f compose.traefik.yaml down
 ```
+
+## 热加载与旧配置迁移
+
+默认仍支持单文件只读挂载，直接覆写原文件可以热加载。Vim、sed -i、Git 和部分配置管理工具会替换 inode。推荐改用专用目录挂载，避免把项目目录及 .env 暴露给容器。在项目根目录执行一次以下命令（已有配置目录请勿覆盖）。
+
+```sh
+mkdir -p runtime-config
+cp -n config.toml runtime-config/config.toml
+REGISTRYFLOW_CONFIG=./runtime-config docker compose up -d --force-recreate
+```
+
+随后在 .env 中将 REGISTRYFLOW_CONFIG 设置为 ./runtime-config，今后只编辑 runtime-config/config.toml。CONFIG_PATH 支持文件或包含 config.toml 的目录。使用目录挂载时，先在同目录写完临时文件再 rename。Kubernetes 请挂载整个 ConfigMap 卷，避免 subPath。
+
+- 监听配置所在目录，变更防抖 250 ms，另每 10 秒核对文件。可执行 `docker compose kill -s SIGHUP registryflow`。配置内容没变时不重建运行时。
+- 路由、模块、上游、访问策略、配额、缓存 TTL 和代理客户端随快照切换。旧请求继续使用旧快照，新请求使用新版。变更会清空本进程新请求的缓存。独立请求组成的同一次拉取可能跨版本。
+- server.host、port、enableH2C 变更需要重启，涉及它们的整次更新会拒绝。配置错误保留上一有效版本，查看 `docker compose logs registryflow`。首次启动无有效配置则退出。本阶段不写回文件，重启前请修复无效文件。
+- 无 schema 或 schema=1 时，兼容原有 [routes]、内置仓库和旧环境变量覆盖。迁移时将 auto 的键移入 sharedHosts，把固定域名移入对应仓库 hosts，显式列出 docker.io 和所有要启用的仓库，并将原业务环境变量的值写入文件后再设 schema=2。新格式拒绝 [routes]，不再应用旧业务环境变量。CONFIG_PATH 与 Compose 部署参数继续生效。未声明的仓库不可用。
+- 域名变更还需要外部 DNS、TLS、Traefik 覆盖这些域名。刷新网页可立即查看生效模块，也可请求 /api/modules。
 
 ## 源码构建和测试
 

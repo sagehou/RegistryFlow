@@ -3,3 +3,6 @@ web/node_modules/
 src/dist/
 web/*.tsbuildinfo
 /registryflow
+
+runtime-config/
+test-config/
