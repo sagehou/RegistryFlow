@@ -1,6 +1,6 @@
 # RegistryFlow 管理 API
 
-主服务默认不启动管理端口。本阶段提供 HTTP API，网页管理界面单独开发。管理接口与代理共用一个进程和一份业务配置。管理凭据和监听参数属于部署设置，不接受业务配置文件修改。
+主服务默认不启动管理端口。浏览器打开管理端口即可使用内嵌的 Web 后台。管理接口与代理共用一个进程和一份业务配置。管理凭据和监听参数属于部署设置，不接受业务配置文件修改。
 
 ## 首次部署
 
@@ -23,7 +23,7 @@ docker compose -f compose.yaml -f compose.admin.yaml up -d
 
 默认管理地址为 http://127.0.0.1:5501，用户名为 admin。使用 `sudo cat secrets/admin-password` 在本机查看随机密码。请勿提交该文件或将密码放入 URL。密码变更后需重建容器。此分支合并发布前请用 `docker build -t registryflow:local .`，并在上面的启动命令前设置 `export REGISTRYFLOW_IMAGE=registryflow:local`。
 
-管理 API 使用 HTTP Basic。宿主机端口只绑定回环地址，容器内 5001 仍可被同网络容器访问。避免连接不可信网络，不要将其加入公开的代理路由。远程管理可用 SSH 端口转发，反向代理须使用 HTTPS 和访问限制。公共端口 5000 拒绝 /api/v1 路径。默认 Compose 单文件挂载不支持写入。
+使用原生表单 POST /api/v1/login（username 和 password）登录，成功返回 303 和 HttpOnly、SameSite=Strict 的会话 Cookie。会话最多 8 小时，重启失效，POST /api/v1/logout 主动注销。除登录外，写请求须带 X-RegistryFlow-Admin: 1。旧 Basic 脚本需要改用 Cookie。HTTPS 反代请使用独立管理主机名，保留 Host 并覆盖 X-Forwarded-Proto 为 https，设置 ADMIN_SECURE_COOKIE=true。宿主机端口只绑定回环地址，容器内 5001 仍可被同网络容器访问。避免连接不可信网络，不要将其加入公开的代理路由。远程管理可用 SSH 端口转发，反向代理须使用 HTTPS 和访问限制。公共端口 5000 拒绝 /api/v1 路径。默认 Compose 单文件挂载不支持写入。
 
 | 参数 | 用途 |
 |---|---|
@@ -62,9 +62,14 @@ set -euo pipefail
 umask 077
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-printf 'machine 127.0.0.1 login admin password %s\n' "$(sudo cat secrets/admin-password)" > "$tmp/netrc"
+sudo cat secrets/admin-password > "$tmp/password"
 base=http://127.0.0.1:5501/api/v1
-api() { curl -fsS --netrc-file "$tmp/netrc" -H 'X-RegistryFlow-Admin: 1' "$@"; }
+api() { curl -fsS -b "$tmp/cookies" -H 'X-RegistryFlow-Admin: 1' "$@"; }
+login() {
+  curl -fsS --retry 8 --retry-connrefused -c "$tmp/cookies" -d username=admin --data-urlencode password@<(printf %s "$(cat "$tmp/password")") "$base/login" >/dev/null
+  api -f "$base/status" >/dev/null
+}
+login
 etag() { awk 'tolower($1)=="etag:" {gsub(/\r/,"",$2);print $2}' "$1"; }
 api "$base/status" | jq
 api -D "$tmp/head" "$base/config" > "$tmp/before.toml"
@@ -85,3 +90,7 @@ api -X POST -H "If-Match: $(etag "$tmp/saved")" "$base/history/$id/rollback"
 - 配置校验失败返回 422。归档或写入失败返回 500，当前运行版本保持不变。受管理目录应位于本地文件系统，使用专用目录并限制写权限。程序在提交前复查磁盘内容，无法锁住不遵守协议的外部编辑器，请避免同时写同一文件。
 - 归档保存被替换的 TOML 原文，位于配置目录的 history/，文件权限为 0600。历史随目录持久化，原文可能包含上游敏感信息，请同等保护备份。旧环境变量不会被归档，回滚旧格式仍采用当前环境变量。
 - API 将非空 access.proxy 替换为 __REGISTRYFLOW_KEEP_PROXY__。提交该占位符保留现有文件中的值，提交空串清除。含代理值时服务重新序列化 TOML，注释及排版可能改变。请勿在普通注释或其他字段中写入密码。管理员密码始终从独立文件获取。
+
+## 网页操作
+
+Ctrl / ⌘ + K 搜索页面。表单以当前 v2 文件为基础重新序列化 TOML，会移除注释，需保留格式请在配置文件页编辑。旧格式仅开放源码编辑。历史记录只在 managed 下可用。仪表盘从 /api/v1/metrics 读取进程内累计请求和响应体字节，曲线仅记录打开页面后的采样。

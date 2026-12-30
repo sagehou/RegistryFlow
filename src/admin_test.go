@@ -20,7 +20,7 @@ const adminBase = "/api/v1/"
 
 func request(h http.Handler, method, path, tag, body string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, adminBase+path, strings.NewReader(body))
-	r.SetBasicAuth("admin", testPassword)
+	r.AddCookie(loginCookie(h))
 	r.Header.Set("Content-Type", "application/toml")
 	r.Header.Set("X-RegistryFlow-Admin", "1")
 	if tag != "" {
@@ -54,11 +54,11 @@ func TestAdminSeparation(t *testing.T) {
 		}
 	}
 	r := httptest.NewRequest("PUT", adminBase+"config", nil)
-	r.SetBasicAuth("admin", "wrong")
+	r.SetBasicAuth("admin", testPassword)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	requireCode(t, w, 401)
-	r.SetBasicAuth("admin", testPassword)
+	r.AddCookie(loginCookie(h))
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	requireCode(t, w, 403)
@@ -212,4 +212,34 @@ func TestLegacyEffective(t *testing.T) {
 	if err != nil || cfg.Schema != 2 || cfg.Download.MaxImages != 11 || cfg.Routes["example.com"] != "auto" {
 		t.Fatalf("effective config: %v", err)
 	}
+}
+
+func loginCookie(h http.Handler) *http.Cookie {
+	r := httptest.NewRequest("POST", adminBase+"login", strings.NewReader("username=admin&password="+testPassword))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 303 {
+		return &http.Cookie{Name: "invalid", Value: "failed"}
+	}
+	return w.Result().Cookies()[0]
+}
+func TestSessionLifecycle(t *testing.T) {
+	_, h := adminTest(t, shared)
+	c := loginCookie(h)
+	if !c.HttpOnly || c.SameSite != http.SameSiteStrictMode {
+		t.Fatal("cookie flags")
+	}
+	do := func(origin string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", adminBase+"logout", nil)
+		r.Header.Set("X-RegistryFlow-Admin", "1")
+		r.Header.Set("Origin", origin)
+		r.AddCookie(c)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	requireCode(t, do("https://other.invalid"), 403)
+	requireCode(t, do(""), 204)
+	requireCode(t, do(""), 401)
 }

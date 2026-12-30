@@ -1,18 +1,21 @@
 package main
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"mime"
 	"net"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
@@ -85,32 +88,96 @@ func adminHandler(m *manager, password string) http.Handler {
 	mux.HandleFunc("GET /api/v1/history", m.historyList)
 	mux.HandleFunc("GET /api/v1/history/{id}", m.document)
 	mux.HandleFunc("POST /api/v1/history/{id}/rollback", m.change)
+	mux.HandleFunc("GET /api/v1/metrics", metrics)
 	expected := sha256.Sum256([]byte(password))
 	failures := rate.NewLimiter(rate.Every(3*time.Second), 10)
+	var mu sync.Mutex
+	sessions := map[string]time.Time{}
+	files, _ := fs.Sub(staticFiles, "dist/admin")
+	ui := http.FileServerFS(files)
+	protection := http.NewCrossOriginProtection()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
-		user, pass, ok := r.BasicAuth()
-		got := sha256.Sum256([]byte(pass))
-		if !ok || user != "admin" || subtle.ConstantTimeCompare(expected[:], got[:]) != 1 {
-			if !failures.Allow() {
-				problem(w, 429, "too_many_attempts")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+		if protection.Check(r) != nil {
+			problem(w, 403, "cross_origin")
+			return
+		}
+		if r.Method == "GET" && (r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/assets/")) {
+			ui.ServeHTTP(w, r)
+			return
+		}
+		cookie := http.Cookie{Name: "rf_session", Path: "/api/v1/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" || os.Getenv("ADMIN_SECURE_COOKIE") == "true"}
+		old, _ := r.Cookie(cookie.Name)
+		now := time.Now()
+		if r.URL.Path == "/api/v1/login" && r.Method == "POST" {
+			r.Body = http.MaxBytesReader(w, r.Body, 4096)
+			if r.ParseForm() != nil {
+				problem(w, 400, "invalid_form")
 				return
 			}
-			w.Header().Set("WWW-Authenticate", `Basic realm="RegistryFlow"`)
+			got := sha256.Sum256([]byte(r.PostForm.Get("password")))
+			if r.PostForm.Get("username") != "admin" || subtle.ConstantTimeCompare(expected[:], got[:]) != 1 {
+				if !failures.Allow() {
+					problem(w, 429, "too_many_attempts")
+					return
+				}
+				if strings.Contains(r.Header.Get("Accept"), "text/html") {
+					http.Redirect(w, r, "/?failed", 303)
+					return
+				}
+				problem(w, 401, "unauthorized")
+				return
+			}
+			cookie.Value = rand.Text()
+			mu.Lock()
+			for id, end := range sessions {
+				if !now.Before(end) {
+					delete(sessions, id)
+				}
+			}
+			if old != nil {
+				delete(sessions, old.Value)
+			}
+			if len(sessions) >= 128 {
+				mu.Unlock()
+				problem(w, 429, "session_limit")
+				return
+			}
+			sessions[cookie.Value] = now.Add(8 * time.Hour)
+			mu.Unlock()
+			http.SetCookie(w, &cookie)
+			http.Redirect(w, r, "/", 303)
+			return
+		}
+		if old == nil {
 			problem(w, 401, "unauthorized")
 			return
 		}
-		// Require a non-simple request for mutations. No cross-origin preflight support.
+		mu.Lock()
+		valid := now.Before(sessions[old.Value])
+		mu.Unlock()
+		if !valid {
+			problem(w, 401, "unauthorized")
+			return
+		}
 		if r.Method != "GET" && r.Method != "HEAD" && r.Header.Get("X-RegistryFlow-Admin") != "1" {
 			problem(w, 403, "admin_header_required")
+			return
+		}
+		if r.Method == "POST" && r.URL.Path == "/api/v1/logout" {
+			mu.Lock()
+			delete(sessions, old.Value)
+			mu.Unlock()
+			cookie.MaxAge = -1
+			http.SetCookie(w, &cookie)
+			w.WriteHeader(204)
 			return
 		}
 		mux.ServeHTTP(w, r)
 	})
 }
-
 func (m *manager) status(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	g := m.active.Load()
@@ -123,6 +190,7 @@ func (m *manager) status(w http.ResponseWriter, r *http.Request) {
 // The route index is derived, never serialized.
 func (m *manager) effective(w http.ResponseWriter, r *http.Request) {
 	g := m.active.Load()
+	w.Header().Set("ETag", g.etag)
 	cfg := *g.cfg
 	cfg.Schema = 2
 	if cfg.Access.Proxy != "" {
