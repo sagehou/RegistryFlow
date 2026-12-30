@@ -1,9 +1,15 @@
-# HubProxy Web
+[简体中文](README.md) · [English](README.en.md)
 
-Vue 3 + Vite + Tailwind 前端。
+# RegistryFlow Web
 
-```bash
-npm install
-npm run dev    # 代理到 :5000
-npm run build  # 输出到 ../src/dist
+[代理首页](../README.md)使用 Vue，[管理后台](../docs/admin.md)使用 React。Docker 镜像已包含两个界面。
+
+## 从源码构建
+
+在项目根目录使用 Node.js 24 和 Go 1.26 执行以下命令。
+
+```sh
+(cd web && npm ci && npm run build)
+(cd src && go test ./... && CGO_ENABLED=0 go build -o ../registryflow .)
+./registryflow
 ```

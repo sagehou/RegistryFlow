@@ -1,4 +1,3 @@
-# Optional overlay. Supply a dedicated writable directory and a password file.
 services:
   registryflow:
     environment:

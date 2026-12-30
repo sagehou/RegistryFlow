@@ -1,4 +1,3 @@
-# Use after compose.yaml and compose.admin.yaml. Requires Compose >=2.24.4.
 services:
   registryflow:
     ports: !reset []
