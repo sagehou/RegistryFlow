@@ -57,6 +57,10 @@ jobs:
           expect_registry true
           curl -fsS "$base/v2/"
           test "$(docker inspect -f '{{.State.StartedAt}}' "$id")" = "$start"
+      - name: Exercise admin isolation, persistence, conflicts and rollback
+        run: |
+          docker compose down
+          bash scripts/test-admin.sh
       - if: always()
         run: docker compose logs && docker compose down
 

@@ -1,0 +1,22 @@
+# Optional overlay. Supply a dedicated writable directory and a password file.
+services:
+  registryflow:
+    environment:
+      ADMIN_MODE: ${ADMIN_MODE:-managed}
+      ADMIN_ADDR: "0.0.0.0:5001"
+      ADMIN_PASSWORD_FILE: /run/secrets/admin-password
+    volumes:
+      - type: bind
+        source: ${ADMIN_CONFIG_DIR:-./runtime-config}
+        target: /config.toml
+        read_only: ${ADMIN_CONFIG_READ_ONLY:-false}
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ADMIN_SECRET_FILE:-./secrets/admin-password}
+        target: /run/secrets/admin-password
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:${ADMIN_PORT:-5501}:5001"

@@ -6,6 +6,10 @@
 
 基于 [sky22333/hubproxy](https://github.com/sky22333/hubproxy/tree/77ece220eed26a2be12b03cf5f46173156ac55fb) 开发，保留 MIT 许可、原始版权和 Go 模块名称。新增独立域名路由、模块开关和端到端测试。
 
+## 管理 API
+
+默认关闭。可用 [管理端部署指南](docs/admin.md) 启用独立端口、管理员认证、只读校验、带版本检查的配置更新、最近十份历史与回滚。[compose.admin.yaml](compose.admin.yaml) 将管理端口映射到宿主机 127.0.0.1:5501，业务配置仍使用同一个 config.toml。仅有 API，尚无管理网页。
+
 ## 预编译镜像
 
 [ghcr.io/sagehou/registryflow](https://github.com/users/sagehou/packages/container/package/registryflow) 提供 Linux AMD64 和 ARM64。部署只需 compose.yaml 和 config.toml。默认使用 latest，更新时执行 `docker compose pull && docker compose up -d`。可在 .env 中设置 REGISTRYFLOW_IMAGE 为带完整 sha-提交号的镜像引用或固定摘要。

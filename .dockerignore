@@ -6,3 +6,6 @@ src/dist
 
 runtime-config
 test-config
+
+secrets
+history
