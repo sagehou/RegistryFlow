@@ -1,0 +1,21 @@
+services:
+  registryflow:
+    networks: [edge]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "${TRAEFIK_NETWORK:-traefik}"
+      traefik.http.routers.registryflow.entrypoints: websecure
+      traefik.http.routers.registryflow.tls: "true"
+      traefik.http.routers.registryflow.rule: >-
+        Host(`reg.example.com`) ||
+        Host(`reg-dockerhub.example.com`) ||
+        Host(`reg-ghcr.example.com`) ||
+        Host(`reg-gcr.example.com`) ||
+        Host(`reg-quay.example.com`) ||
+        Host(`reg-k8s.example.com`) ||
+        Host(`reg-mcr.example.com`)
+      traefik.http.services.registryflow.loadbalancer.server.port: "5000"
+networks:
+  edge:
+    external: true
+    name: "${TRAEFIK_NETWORK:-traefik}"

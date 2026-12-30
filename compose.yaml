@@ -1,0 +1,13 @@
+services:
+  registryflow:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      CONFIG_PATH: /config.toml
+    volumes:
+      - ./config.toml:/config.toml:ro
+    ports:
+      - "127.0.0.1:${LOCAL_PORT:-5500}:5000"

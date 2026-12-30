@@ -1,0 +1,5 @@
+.env
+.git
+config.toml
+web/node_modules
+src/dist

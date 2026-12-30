@@ -1,0 +1,45 @@
+name: registryflow
+arch: ${NFPM_ARCH}
+platform: linux
+version: ${NFPM_VERSION}
+release: "1"
+section: net
+priority: optional
+maintainer: sagehou
+description: Docker and GitHub acceleration proxy server
+vendor: sagehou
+homepage: https://github.com/sagehou/RegistryFlow
+license: MIT
+depends:
+  - logrotate
+
+contents:
+  - src: ./build/package-root/registryflow
+    dst: /usr/bin/registryflow
+    file_info:
+      mode: 0755
+
+  - src: ./config.toml
+    dst: /etc/registryflow/config.toml
+    type: config|noreplace
+    file_info:
+      mode: 0644
+
+  - src: ./packaging/registryflow.openrc
+    dst: /etc/init.d/registryflow
+    file_info:
+      mode: 0755
+
+  - src: ./packaging/registryflow.logrotate
+    dst: /etc/logrotate.d/registryflow
+    file_info:
+      mode: 0644
+
+scripts:
+  postinstall: ./packaging/postinstall.sh
+  preremove: ./packaging/preremove.sh
+  postremove: ./packaging/postremove.sh
+
+apk:
+  scripts:
+    postupgrade: ./packaging/postinstall.sh

@@ -1,0 +1,44 @@
+name: Verify RegistryFlow
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: cd web && npm ci && npm run build
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+      - run: cd src && go test ./... && CGO_ENABLED=0 go build -o /tmp/registryflow .
+      - run: docker compose up --build -d
+      - name: Check service and reject unknown hosts
+        run: |
+          curl --retry 8 --retry-connrefused -fsS http://127.0.0.1:5500/ready
+          curl -fsS http://127.0.0.1:5500/v2/
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: invalid.example' http://127.0.0.1:5500/v2/)" = 404
+      - name: Pull Docker Hub and GHCR through RegistryFlow
+        run: |
+          for image in library/hello-world:latest ghcr.io/oras-project/oras:latest; do
+            docker pull "127.0.0.1:5500/$image"
+            docker image inspect "127.0.0.1:5500/$image" --format '{{.Id}} {{.RepoDigests}}'
+          done
+      - name: Verify Git clone, fetch and Raw content
+        run: |
+          base=http://127.0.0.1:5500/https://
+          git clone --depth 1 "${base}github.com/octocat/Hello-World.git" /tmp/hello
+          git -C /tmp/hello fetch origin
+          git -C /tmp/hello pull --ff-only
+          curl -fsSL "${base}raw.githubusercontent.com/octocat/Hello-World/$(git -C /tmp/hello rev-parse HEAD)/README" | cmp - /tmp/hello/README
+      - if: always()
+        run: docker compose logs && docker compose down

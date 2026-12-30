@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+
+name="registryflow"
+description="Docker and GitHub acceleration proxy server"
+command="/usr/bin/registryflow"
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/registryflow.log"
+error_log="/var/log/registryflow.log"
+supervisor="supervise-daemon"
+respawn_delay=5
+respawn_max=0
+
+export CONFIG_PATH="/etc/registryflow/config.toml"
+
+depend() {
+    need net
+    after firewall
+}
