@@ -42,3 +42,16 @@ func TestResolveRegistry(t *testing.T) {
 		t.Fatal("disabled registry accepted")
 	}
 }
+
+func TestFoldedGitPaths(t *testing.T) {
+	disabled := newTestRouter(t, "[modules]\ngit=false\ngithub=true")
+	denied := newTestRouter(t, "[modules]\ngit=true\ngithub=false\n[access]\nwhiteList=['other/repo']")
+	for _, prefix := range []string{"/", "/https:/", "/https://", "/http:/", "/http://"} {
+		base := prefix + "github.com/octocat/Hello-World.git/"
+		for method, suffix := range map[string]string{"GET": "info/refs?service=git-upload-pack", "POST": "git-upload-pack"} {
+			requireCode(t, performRequest(disabled, method, base+suffix, ""), 404)
+			requireCode(t, performRequest(denied, method, base+suffix, ""), 403)
+		}
+		requireCode(t, performRequest(denied, "POST", base+"git-receive-pack", ""), 404)
+	}
+}

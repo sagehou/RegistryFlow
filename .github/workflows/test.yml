@@ -104,6 +104,9 @@ jobs:
           git clone --depth 1 "${base}github.com/octocat/Hello-World.git" /tmp/hello
           git -C /tmp/hello fetch origin
           git -C /tmp/hello pull --ff-only
+          git clone --depth 1 http://127.0.0.1:5500/https:/github.com/octocat/Hello-World.git /tmp/folded
+          git -C /tmp/folded fetch origin
+          docker compose exec -T registryflow /registryflow -healthcheck
           curl -fsSL "${base}raw.githubusercontent.com/octocat/Hello-World/$(git -C /tmp/hello rev-parse HEAD)/README" | cmp - /tmp/hello/README
       - if: always()
         run: docker compose logs && docker compose down

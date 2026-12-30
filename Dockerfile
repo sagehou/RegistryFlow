@@ -20,5 +20,6 @@ LABEL org.opencontainers.image.source="https://github.com/sagehou/RegistryFlow" 
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /registryflow /registryflow
 USER 65532:65532
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/registryflow", "-healthcheck"]
 EXPOSE 5000
 ENTRYPOINT ["/registryflow"]

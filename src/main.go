@@ -2,10 +2,12 @@ package main
 
 import (
 	"embed"
+	"encoding/json"
 	"fmt"
 	"log"
 	"mime"
 	"net/http"
+	"os"
 	"path"
 	"strings"
 	"time"
@@ -148,6 +150,26 @@ func buildRouter(cfg *config.AppConfig, svc *handlers.Service, limiter *utils.IP
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "-healthcheck" {
+		addr := os.Getenv("HEALTH_ADDR")
+		if addr == "" {
+			addr = "127.0.0.1:5000"
+		}
+		client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		resp, err := client.Get("http://" + addr + "/ready")
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var state struct {
+			Ready   bool
+			Service string
+		}
+		if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&state) != nil || !state.Ready || state.Service != "registryflow" {
+			log.Fatal("not ready")
+		}
+		return
+	}
 	gin.SetMode(gin.ReleaseMode)
 	manager, err := newManager(config.FilePath())
 	if err != nil {
@@ -162,7 +184,7 @@ func main() {
 
 	fmt.Printf("RegistryFlow 启动成功\n")
 	fmt.Printf("监听地址: %s:%d\n", cfg.Server.Host, cfg.Server.Port)
-	fmt.Printf("限流配置: %d请求/%g小时\n", cfg.RateLimit.RequestLimit, cfg.RateLimit.PeriodHours)
+	fmt.Printf("限流令牌桶: 容量 %d，补满耗时 %g 小时\n", cfg.RateLimit.RequestLimit, cfg.RateLimit.PeriodHours)
 	if cfg.Server.EnableH2C {
 		fmt.Printf("H2c: 已启用\n")
 	}

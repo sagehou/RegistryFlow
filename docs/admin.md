@@ -1,4 +1,4 @@
-# RegistryFlow 管理 API
+# RegistryFlow 管理后台与 API
 
 主服务默认不启动管理端口。浏览器打开管理端口即可使用内嵌的 Web 后台。管理接口与代理共用一个进程和一份业务配置。管理凭据和监听参数属于部署设置，不接受业务配置文件修改。
 
@@ -21,7 +21,7 @@ fi
 docker compose -f compose.yaml -f compose.admin.yaml up -d
 ```
 
-默认管理地址为 http://127.0.0.1:5501，用户名为 admin。使用 `sudo cat secrets/admin-password` 在本机查看随机密码。请勿提交该文件或将密码放入 URL。密码变更后需重建容器。此分支合并发布前请用 `docker build -t registryflow:local .`，并在上面的启动命令前设置 `export REGISTRYFLOW_IMAGE=registryflow:local`。
+默认管理地址为 http://127.0.0.1:5501，用户名为 admin。使用 `sudo cat secrets/admin-password` 在本机查看随机密码。请勿提交该文件或将密码放入 URL。密码变更后需重建容器。
 
 使用原生表单 POST /api/v1/login（username 和 password）登录，成功返回 303 和 HttpOnly、SameSite=Strict 的会话 Cookie。会话最多 8 小时，重启失效，POST /api/v1/logout 主动注销。除登录外，写请求须带 X-RegistryFlow-Admin: 1。旧 Basic 脚本需要改用 Cookie。HTTPS 反代请使用独立管理主机名，保留 Host 并覆盖 X-Forwarded-Proto 为 https，设置 ADMIN_SECURE_COOKIE=true。宿主机端口只绑定回环地址，容器内 5001 仍可被同网络容器访问。避免连接不可信网络，不要将其加入公开的代理路由。远程管理可用 SSH 端口转发，反向代理须使用 HTTPS 和访问限制。公共端口 5000 拒绝 /api/v1 路径。默认 Compose 单文件挂载不支持写入。
 
@@ -94,3 +94,32 @@ api -X POST -H "If-Match: $(etag "$tmp/saved")" "$base/history/$id/rollback"
 ## 网页操作
 
 Ctrl / ⌘ + K 搜索页面。表单以当前 v2 文件为基础重新序列化 TOML，会移除注释，需保留格式请在配置文件页编辑。旧格式仅开放源码编辑。历史记录只在 managed 下可用。仪表盘从 /api/v1/metrics 读取进程内累计请求和响应体字节，曲线仅记录打开页面后的采样。
+
+## Traefik v3
+
+使用 Docker provider、websecure 和已有通配符证书时，采用 [完整双路由覆盖文件](../compose.traefik-admin.yaml)。不要叠加 compose.traefik.yaml。两条 router 都显式绑定 service，分别指向 5000 和 5001。若出现 404，先查 Traefik access log 的 RouterName，再查 RegistryFlow 生效域名。只有业务域名应登记到 sharedHosts，管理域名不加入业务入口。
+
+建议仅让 Traefik 和 RegistryFlow 加入专用桥接网络。先选择与现有路由不重叠的网段，例如执行以下命令，替换最后的容器名。为保证重建后仍可用，请同时在 Traefik 自身 Compose 中持久声明该 external 网络并固定其 ipv4_address，保留原有网络。
+
+```bash
+docker network create --subnet 172.30.214.0/28 registryflow-edge
+docker network connect --ip 172.30.214.2 registryflow-edge traefik
+```
+
+在项目的 .env 中填写以下变量，两个域名须不同。确保 DNS 和 TLS 已就绪，并为管理路由配置自己的 IP 白名单或访问策略。
+
+```dotenv
+REGISTRYFLOW_EDGE=registryflow-edge
+TRAEFIK_IP=172.30.214.2
+REGISTRY_HOST=reg.example.com
+ADMIN_HOST=reg-admin.example.com
+```
+
+按首次部署章节准备配置目录和密码，将 runtime-config/config.toml 的 sharedHosts 加入实际 REGISTRY_HOST。已运行的实例也可在后台编辑共享入口。使用 Compose 2.24.4 以上或 v5，覆盖文件清除宿主机映射。
+
+```bash
+docker compose -f compose.yaml -f compose.admin.yaml -f compose.traefik-admin.yaml config
+docker compose -f compose.yaml -f compose.admin.yaml -f compose.traefik-admin.yaml up -d
+```
+
+管理 API 默认只用 TCP 对端地址。仅当直接对端匹配 ADMIN_TRUSTED_PROXY_IP 时，采用该代理追加到 X-Forwarded-For 最右侧的 IP。不要开启不受限的 forwardedHeaders.insecure。后台登录失败按 IP（IPv6 /64）限流，突发 10 次，每 3 秒恢复 1 次，另有全局容量 100、每秒恢复 10 次。只对错误凭据返回 429，正确密码仍可登录。计数存于内存。独立网络只限制容器间可达性，外部访问仍由 Traefik 入口策略控制。

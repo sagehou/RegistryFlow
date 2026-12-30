@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -127,7 +129,11 @@ func (m *manager) applyLocked(data []byte, source string) error {
 	if prev != nil {
 		prev.svc.Close()
 	}
-	log.Printf("configuration active: revision=%d schema=%d", next.version, cfg.Schema)
+	log.Printf("configuration active: revision=%d schema=%d sharedHosts=%v", next.version, cfg.Schema, cfg.SharedHosts)
+	for _, id := range slices.Sorted(maps.Keys(cfg.Registries)) {
+		reg := cfg.Registries[id]
+		log.Printf("registry=%s enabled=%t hosts=%v", id, reg.Enabled, reg.Hosts)
+	}
 	return nil
 }
 

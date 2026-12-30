@@ -82,8 +82,7 @@ func registry(cfg *config.AppConfig, svc *handlers.Service) gin.HandlerFunc {
 func downloadGate(cfg *config.AppConfig, svc *handlers.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		r := c.Request
-		raw := strings.TrimLeft(r.URL.Path, "/")
-		raw = strings.TrimPrefix(strings.TrimPrefix(raw, "https://"), "http://")
+		raw := handlers.DownloadTarget(r.URL.EscapedPath())
 		host, rest, ok := strings.Cut(raw, "/")
 		if !ok || host == "api" || host == "v2" || host == "token" {
 			c.Status(404)

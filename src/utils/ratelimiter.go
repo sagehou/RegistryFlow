@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"container/list"
 	"fmt"
 	"net"
 	"strings"
@@ -31,6 +32,7 @@ func ConfigureTrustedProxies(router *gin.Engine) {
 
 // IPRateLimiter IP限流器结构体
 type IPRateLimiter struct {
+	recent           list.List
 	ips              map[string]*rateLimiterEntry
 	mu               *sync.RWMutex
 	r                rate.Limit
@@ -43,7 +45,12 @@ type IPRateLimiter struct {
 // rateLimiterEntry 限流器条目
 type rateLimiterEntry struct {
 	limiter    *rate.Limiter
+	node       *list.Element
 	lastAccess time.Time
+}
+
+func NewLoginLimiter() *IPRateLimiter {
+	return &IPRateLimiter{ips: make(map[string]*rateLimiterEntry), mu: &sync.RWMutex{}, r: rate.Every(3 * time.Second), b: 10}
 }
 
 func NewLimiter(cfg *config.AppConfig) *IPRateLimiter {
@@ -107,13 +114,12 @@ func (i *IPRateLimiter) Cleanup() {
 	defer i.mu.Unlock()
 	now := time.Now()
 	for ip, e := range i.ips {
-		if now.Sub(e.lastAccess) > 2*time.Hour {
+		if now.Sub(e.lastAccess) > 2*time.Hour && e.limiter.TokensAt(now) >= float64(i.b) {
+			i.recent.Remove(e.node)
 			delete(i.ips, ip)
 		}
 	}
-	if len(i.ips) > MaxIPCacheSize {
-		clear(i.ips)
-	}
+
 }
 
 // extractIPFromAddress 从地址中提取纯IP
@@ -174,35 +180,20 @@ func (i *IPRateLimiter) GetLimiter(ip string) (*rate.Limiter, bool) {
 
 	now := time.Now()
 
-	var entry *rateLimiterEntry
-	i.mu.RLock()
-	_, exists := i.ips[normalizedIP]
-	i.mu.RUnlock()
-
-	if exists {
-		i.mu.Lock()
-		if entry, stillExists := i.ips[normalizedIP]; stillExists {
-			entry.lastAccess = now
-			i.mu.Unlock()
-			return entry.limiter, true
-		}
-		i.mu.Unlock()
-	}
-
 	i.mu.Lock()
-	if entry, exists := i.ips[normalizedIP]; exists {
+	defer i.mu.Unlock()
+	if entry := i.ips[normalizedIP]; entry != nil {
 		entry.lastAccess = now
-		i.mu.Unlock()
+		i.recent.MoveToFront(entry.node)
 		return entry.limiter, true
 	}
-
-	entry = &rateLimiterEntry{
-		limiter:    rate.NewLimiter(i.r, i.b),
-		lastAccess: now,
+	if len(i.ips) >= MaxIPCacheSize {
+		oldest := i.recent.Back()
+		delete(i.ips, oldest.Value.(string))
+		i.recent.Remove(oldest)
 	}
+	entry := &rateLimiterEntry{limiter: rate.NewLimiter(i.r, i.b), lastAccess: now, node: i.recent.PushFront(normalizedIP)}
 	i.ips[normalizedIP] = entry
-	i.mu.Unlock()
-
 	return entry.limiter, true
 }
 

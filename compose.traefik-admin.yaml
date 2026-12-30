@@ -1,0 +1,25 @@
+# Use after compose.yaml and compose.admin.yaml. Requires Compose >=2.24.4.
+services:
+  registryflow:
+    ports: !reset []
+    networks: [registryflow-edge]
+    environment:
+      ADMIN_SECURE_COOKIE: "true"
+      ADMIN_TRUSTED_PROXY_IP: "${TRAEFIK_IP:?Set the dedicated Traefik IP}"
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "${REGISTRYFLOW_EDGE:-registryflow-edge}"
+      traefik.http.routers.registryflow.entrypoints: websecure
+      traefik.http.routers.registryflow.tls: "true"
+      traefik.http.routers.registryflow.rule: "Host(`${REGISTRY_HOST:?Set REGISTRY_HOST}`)"
+      traefik.http.routers.registryflow.service: registryflow
+      traefik.http.services.registryflow.loadbalancer.server.port: "5000"
+      traefik.http.routers.registryflow-admin.entrypoints: websecure
+      traefik.http.routers.registryflow-admin.tls: "true"
+      traefik.http.routers.registryflow-admin.rule: "Host(`${ADMIN_HOST:?Set ADMIN_HOST}`)"
+      traefik.http.routers.registryflow-admin.service: registryflow-admin
+      traefik.http.services.registryflow-admin.loadbalancer.server.port: "5001"
+networks:
+  registryflow-edge:
+    external: true
+    name: "${REGISTRYFLOW_EDGE:-registryflow-edge}"
