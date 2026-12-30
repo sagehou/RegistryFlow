@@ -4,7 +4,7 @@
 
 RegistryFlow 用一个容器提供镜像拉取、GitHub 文件下载、Git 只读访问和 Hugging Face 下载。数据流式转发，无需数据库或磁盘镜像缓存。
 
-[部署手册](docs/deploy.md) · [管理后台](docs/admin.md) · [配置参考](docs/config.md) · [API](docs/api.md)
+[客户端配置](docs/clients.md) · [部署手册](docs/deploy.md) · [管理后台](docs/admin.md) · [配置参考](docs/config.md) · [API](docs/api.md)
 
 ## 快速开始
 

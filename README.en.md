@@ -4,7 +4,7 @@
 
 RegistryFlow proxies container image pulls, GitHub downloads, read-only Git operations and Hugging Face downloads in one container. It streams data without a database or an on-disk image cache.
 
-[Deployment](docs/deploy.en.md) · [Admin console](docs/admin.en.md) · [Configuration](docs/config.en.md) · [API](docs/api.en.md)
+[Client setup](docs/clients.en.md) · [Deployment](docs/deploy.en.md) · [Admin console](docs/admin.en.md) · [Configuration](docs/config.en.md) · [API](docs/api.en.md)
 
 ## Quick start
 
