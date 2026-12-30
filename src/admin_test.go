@@ -243,3 +243,39 @@ func TestSessionLifecycle(t *testing.T) {
 	requireCode(t, do(""), 204)
 	requireCode(t, do(""), 401)
 }
+
+func TestAdminFormLogin(t *testing.T) {
+	_, h := adminTest(t, shared)
+	login := func(password, origin string, prior *http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", adminBase+"login", strings.NewReader("username=admin&password="+password))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", origin)
+		r.Header.Set("X-Forwarded-Proto", "https")
+		if prior != nil {
+			r.AddCookie(prior)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	failed := login("invalid", "", nil)
+	requireCode(t, failed, 401)
+	if failed.Header().Get("WWW-Authenticate") != "" || len(failed.Result().Cookies()) != 0 {
+		t.Fatal("unexpected Basic challenge or cookie")
+	}
+	requireCode(t, login(testPassword, "https://other.invalid", nil), 403)
+	old := loginCookie(h)
+	w := login(testPassword, "", old)
+	requireCode(t, w, 303)
+	fresh := w.Result().Cookies()[0]
+	if !fresh.Secure || fresh.Value == old.Value {
+		t.Fatal("session was not rotated securely")
+	}
+	for cookie, want := range map[*http.Cookie]int{old: 401, fresh: 200} {
+		r := httptest.NewRequest("GET", adminBase+"metrics", nil)
+		r.AddCookie(cookie)
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		requireCode(t, w, want)
+	}
+}
