@@ -3,3 +3,6 @@
 config.toml
 web/node_modules
 src/dist
+
+runtime-config
+test-config

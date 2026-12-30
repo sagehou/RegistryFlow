@@ -22,7 +22,6 @@ import (
 var staticFiles embed.FS
 
 var (
-	globalLimiter    *utils.IPRateLimiter
 	serviceStartTime = time.Now()
 )
 
@@ -60,8 +59,8 @@ func serveSPA(c *gin.Context) {
 	serveEmbedFile(c, "dist/index.html")
 }
 
-func registerFrontendRoutes(router *gin.Engine, enabled bool) {
-	if !enabled {
+func registerFrontendRoutes(router *gin.Engine, cfg *config.AppConfig) {
+	if !cfg.Server.EnableFrontend {
 		notFound := func(c *gin.Context) { c.Status(http.StatusNotFound) }
 		router.GET("/", notFound)
 		router.GET("/images", notFound)
@@ -72,10 +71,10 @@ func registerFrontendRoutes(router *gin.Engine, enabled bool) {
 	}
 
 	router.GET("/", serveSPA)
-	if config.GetConfig().Modules.Offline {
+	if cfg.Modules.Offline {
 		router.GET("/images", serveSPA)
 	}
-	if config.GetConfig().Modules.Search {
+	if cfg.Modules.Search && cfg.Registries["docker.io"].Enabled {
 		router.GET("/search", serveSPA)
 	}
 	router.GET("/favicon.ico", func(c *gin.Context) {
@@ -91,8 +90,7 @@ func registerFrontendRoutes(router *gin.Engine, enabled bool) {
 	})
 }
 
-func buildRouter(cfg *config.AppConfig) *gin.Engine {
-	gin.SetMode(gin.ReleaseMode)
+func buildRouter(cfg *config.AppConfig, svc *handlers.Service, limiter *utils.IPRateLimiter) *gin.Engine {
 	router := gin.Default()
 	utils.ConfigureTrustedProxies(router)
 
@@ -105,47 +103,52 @@ func buildRouter(cfg *config.AppConfig) *gin.Engine {
 	}))
 
 	router.Use(hostGate(cfg))
-	router.Use(utils.RateLimitMiddleware(globalLimiter))
+	router.Use(utils.RateLimitMiddleware(limiter))
 	initHealthRoutes(router)
 	router.GET("/api/modules", func(c *gin.Context) {
-		c.JSON(200, gin.H{"registry": cfg.Modules.Registry, "git": cfg.Modules.Git, "github": cfg.Modules.GitHub, "huggingface": cfg.Modules.HuggingFace, "offline": cfg.Modules.Offline, "search": cfg.Modules.Search})
+		registries := map[string]bool{}
+		target := c.GetString("target")
+		for id, r := range cfg.Registries {
+			registries[id] = cfg.Modules.Registry && r.Enabled && (target == "auto" || id == target)
+		}
+		c.Header("Cache-Control", "no-store")
+		c.JSON(200, gin.H{
+			"registries":  registries,
+			"target":      target,
+			"registry":    cfg.Modules.Registry,
+			"git":         cfg.Modules.Git,
+			"github":      cfg.Modules.GitHub,
+			"huggingface": cfg.Modules.HuggingFace,
+			"offline":     cfg.Modules.Offline,
+			"search":      cfg.Modules.Search && cfg.Registries["docker.io"].Enabled,
+		})
 	})
 	if cfg.Modules.Offline {
-		handlers.InitImageTarRoutes(router)
+		svc.InitImageTarRoutes(router)
 	}
-	if cfg.Modules.Search {
-		handlers.RegisterSearchRoute(router)
+	if cfg.Modules.Search && cfg.Registries["docker.io"].Enabled {
+		svc.RegisterSearchRoute(router)
 	}
-	registerFrontendRoutes(router, cfg.Server.EnableFrontend)
+	registerFrontendRoutes(router, cfg)
 	if cfg.Modules.Registry {
-		router.GET("/token", handlers.ProxyDockerAuthGin)
-		router.GET("/token/*path", handlers.ProxyDockerAuthGin)
-		router.GET("/v2/*path", registry(cfg))
-		router.HEAD("/v2/*path", registry(cfg))
+		router.GET("/token", svc.ProxyDockerAuthGin)
+		router.GET("/token/*path", svc.ProxyDockerAuthGin)
+		router.GET("/v2/*path", registry(cfg, svc))
+		router.HEAD("/v2/*path", registry(cfg, svc))
 	}
-	router.NoRoute(downloadGate(cfg))
+	router.NoRoute(downloadGate(cfg, svc))
 	return router
 }
 
 func main() {
-	if err := config.LoadConfig(); err != nil {
-		log.Fatalf("配置加载失败: %v", err)
-		return
-	}
-
-	utils.InitHTTPClients()
-	globalLimiter = utils.InitGlobalLimiter()
-	handlers.InitDockerProxy()
-
-	cfg := config.GetConfig()
-	if err := validateRoutes(cfg); err != nil {
+	gin.SetMode(gin.ReleaseMode)
+	manager, err := newManager(config.FilePath())
+	if err != nil {
 		log.Fatal(err)
 	}
-	if cfg.Modules.Offline {
-		handlers.InitImageStreamer()
-		handlers.InitDebouncer()
-	}
-	router := buildRouter(cfg)
+	cfg := manager.active.Load().cfg
+	go manager.watch()
+	var router http.Handler = manager
 
 	fmt.Printf("RegistryFlow 启动成功\n")
 	fmt.Printf("监听地址: %s:%d\n", cfg.Server.Host, cfg.Server.Port)

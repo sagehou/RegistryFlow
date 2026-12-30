@@ -25,7 +25,7 @@ func TestParseDockerImage(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := GlobalAccessController.ParseDockerImage(tt.image)
+			got := new(AccessController).ParseDockerImage(tt.image)
 			if got.Namespace != tt.namespace || got.Repository != tt.repository || got.Tag != tt.tag || got.FullName != tt.fullName {
 				t.Fatalf("ParseDockerImage(%q) = %#v", tt.image, got)
 			}
@@ -44,17 +44,19 @@ blackList = ["good/bad"]
 		t.Fatal(err)
 	}
 	t.Setenv("CONFIG_PATH", path)
-	if err := config.LoadConfig(); err != nil {
+	cfg, err := config.Read()
+	ac := AccessController{Config: cfg}
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	if allowed, reason := GlobalAccessController.CheckDockerAccess("nginx"); !allowed {
+	if allowed, reason := ac.CheckDockerAccess("nginx"); !allowed {
 		t.Fatalf("nginx denied: %s", reason)
 	}
-	if allowed, _ := GlobalAccessController.CheckDockerAccess("good/bad:latest"); allowed {
+	if allowed, _ := ac.CheckDockerAccess("good/bad:latest"); allowed {
 		t.Fatal("blacklisted image allowed")
 	}
-	if allowed, _ := GlobalAccessController.CheckDockerAccess("other/app"); allowed {
+	if allowed, _ := ac.CheckDockerAccess("other/app"); allowed {
 		t.Fatal("image outside whitelist allowed")
 	}
 }
@@ -70,17 +72,19 @@ blackList = ["allowed/blocked"]
 		t.Fatal(err)
 	}
 	t.Setenv("CONFIG_PATH", path)
-	if err := config.LoadConfig(); err != nil {
+	cfg, err := config.Read()
+	ac := AccessController{Config: cfg}
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	if allowed, reason := GlobalAccessController.CheckGitHubAccess([]string{"allowed", "repo"}); !allowed {
+	if allowed, reason := ac.CheckGitHubAccess([]string{"allowed", "repo"}); !allowed {
 		t.Fatalf("allowed/repo denied: %s", reason)
 	}
-	if allowed, _ := GlobalAccessController.CheckGitHubAccess([]string{"allowed", "blocked"}); allowed {
+	if allowed, _ := ac.CheckGitHubAccess([]string{"allowed", "blocked"}); allowed {
 		t.Fatal("blacklisted repo allowed")
 	}
-	if allowed, _ := GlobalAccessController.CheckGitHubAccess([]string{"other", "repo"}); allowed {
+	if allowed, _ := ac.CheckGitHubAccess([]string{"other", "repo"}); allowed {
 		t.Fatal("repo outside whitelist allowed")
 	}
 }

@@ -22,72 +22,8 @@ type DockerProxy struct {
 	options  []remote.Option
 }
 
-var dockerProxy *DockerProxy
-
-// RegistryDetector Registry检测器
-type RegistryDetector struct{}
-
-// detectRegistryDomain 检测Registry域名并返回域名和剩余路径
-func (rd *RegistryDetector) detectRegistryDomain(c *gin.Context, path string) (string, string) {
-	cfg := config.GetConfig()
-
-	// 兼容Containerd的ns参数
-	if ns := c.Query("ns"); ns != "" {
-		if mapping, exists := cfg.Registries[ns]; exists && mapping.Enabled {
-			return ns, path
-		}
-	}
-
-	for domain := range cfg.Registries {
-		if strings.HasPrefix(path, domain+"/") {
-			remainingPath := strings.TrimPrefix(path, domain+"/")
-			return domain, remainingPath
-		}
-	}
-
-	return "", path
-}
-
-// isRegistryEnabled 检查Registry是否启用
-func (rd *RegistryDetector) isRegistryEnabled(domain string) bool {
-	cfg := config.GetConfig()
-	if mapping, exists := cfg.Registries[domain]; exists {
-		return mapping.Enabled
-	}
-	return false
-}
-
-// getRegistryMapping 获取Registry映射配置
-func (rd *RegistryDetector) getRegistryMapping(domain string) (config.RegistryMapping, bool) {
-	cfg := config.GetConfig()
-	mapping, exists := cfg.Registries[domain]
-	return mapping, exists && mapping.Enabled
-}
-
-var registryDetector = &RegistryDetector{}
-
-// InitDockerProxy 初始化Docker代理
-func InitDockerProxy() {
-	registry, err := name.NewRegistry("registry-1.docker.io")
-	if err != nil {
-		fmt.Printf("创建Docker registry失败: %v\n", err)
-		return
-	}
-
-	options := []remote.Option{
-		remote.WithAuth(authn.Anonymous),
-		remote.WithUserAgent("hubproxy/go-containerregistry"),
-		remote.WithTransport(utils.GetGlobalHTTPClient().Transport),
-	}
-
-	dockerProxy = &DockerProxy{
-		registry: registry,
-		options:  options,
-	}
-}
-
 // ProxyDockerRegistryGin 标准Docker Registry API v2代理
-func ProxyDockerRegistryGin(c *gin.Context) {
+func (svc *Service) ProxyDockerRegistryGin(c *gin.Context) {
 	path := c.Request.URL.Path
 
 	if path == "/v2/" {
@@ -96,19 +32,19 @@ func ProxyDockerRegistryGin(c *gin.Context) {
 	}
 
 	if strings.HasPrefix(path, "/v2/") {
-		handleRegistryRequest(c, path)
+		svc.handleRegistryRequest(c, path)
 	} else {
 		c.String(http.StatusNotFound, "Docker Registry API v2 only")
 	}
 }
 
 // handleRegistryRequest 处理Registry请求
-func handleRegistryRequest(c *gin.Context, path string) {
+func (svc *Service) handleRegistryRequest(c *gin.Context, path string) {
 	pathWithoutV2 := strings.TrimPrefix(path, "/v2/")
 
-	if registryDomain, remainingPath := registryDetector.detectRegistryDomain(c, pathWithoutV2); registryDomain != "" {
-		if registryDetector.isRegistryEnabled(registryDomain) {
-			handleMultiRegistryRequest(c, registryDomain, remainingPath)
+	if domain, rest, ok := strings.Cut(pathWithoutV2, "/"); ok && domain != "docker.io" {
+		if _, exists := svc.cfg.Registries[domain]; exists {
+			svc.handleMultiRegistryRequest(c, domain, rest)
 			return
 		}
 	}
@@ -123,21 +59,21 @@ func handleRegistryRequest(c *gin.Context, path string) {
 		imageName = "library/" + imageName
 	}
 
-	if allowed, reason := utils.GlobalAccessController.CheckDockerAccess(imageName); !allowed {
+	if allowed, reason := svc.access.CheckDockerAccess(imageName); !allowed {
 		fmt.Printf("Docker镜像 %s 访问被拒绝: %s\n", imageName, reason)
 		c.String(http.StatusForbidden, "镜像访问被限制")
 		return
 	}
 
-	imageRef := fmt.Sprintf("%s/%s", dockerProxy.registry.Name(), imageName)
+	imageRef := fmt.Sprintf("%s/%s", svc.docker.registry.Name(), imageName)
 
 	switch apiType {
 	case "manifests":
-		handleManifestRequest(c, imageRef, reference)
+		svc.handleManifestRequest(c, imageRef, reference)
 	case "blobs":
-		handleBlobRequest(c, imageRef, reference)
+		svc.handleBlobRequest(c, imageRef, reference)
 	case "tags":
-		handleTagsRequest(c, imageRef)
+		svc.handleTagsRequest(c, imageRef)
 	default:
 		c.String(http.StatusNotFound, "API endpoint not found")
 	}
@@ -170,11 +106,11 @@ func parseRegistryPath(path string) (imageName, apiType, reference string) {
 }
 
 // handleManifestRequest 处理manifest请求
-func handleManifestRequest(c *gin.Context, imageRef, reference string) {
-	if utils.IsCacheEnabled() && c.Request.Method == http.MethodGet {
+func (svc *Service) handleManifestRequest(c *gin.Context, imageRef, reference string) {
+	if svc.cfg.TokenCache.Enabled && c.Request.Method == http.MethodGet {
 		cacheKey := utils.BuildManifestCacheKey(imageRef, reference)
 
-		if cachedItem := utils.GlobalCache.Get(cacheKey); cachedItem != nil {
+		if cachedItem := svc.cache.Get(cacheKey); cachedItem != nil {
 			utils.WriteCachedResponse(c, cachedItem)
 			return
 		}
@@ -196,7 +132,7 @@ func handleManifestRequest(c *gin.Context, imageRef, reference string) {
 	}
 
 	if c.Request.Method == http.MethodHead {
-		desc, err := remote.Head(ref, dockerProxy.options...)
+		desc, err := remote.Head(ref, svc.docker.options...)
 		if err != nil {
 			fmt.Printf("HEAD请求失败: %v\n", err)
 			c.String(http.StatusNotFound, "Manifest not found")
@@ -208,7 +144,7 @@ func handleManifestRequest(c *gin.Context, imageRef, reference string) {
 		c.Header("Content-Length", fmt.Sprintf("%d", desc.Size))
 		c.Status(http.StatusOK)
 	} else {
-		desc, err := remote.Get(ref, dockerProxy.options...)
+		desc, err := remote.Get(ref, svc.docker.options...)
 		if err != nil {
 			fmt.Printf("GET请求失败: %v\n", err)
 			c.String(http.StatusNotFound, "Manifest not found")
@@ -220,10 +156,10 @@ func handleManifestRequest(c *gin.Context, imageRef, reference string) {
 			"Content-Length":        fmt.Sprintf("%d", len(desc.Manifest)),
 		}
 
-		if utils.IsCacheEnabled() {
+		if svc.cfg.TokenCache.Enabled {
 			cacheKey := utils.BuildManifestCacheKey(imageRef, reference)
-			ttl := utils.GetManifestTTL(reference)
-			utils.GlobalCache.Set(cacheKey, desc.Manifest, string(desc.MediaType), headers, ttl)
+			ttl := utils.GetManifestTTL(svc.cfg, reference)
+			svc.cache.Set(cacheKey, desc.Manifest, string(desc.MediaType), headers, ttl)
 		}
 
 		c.Header("Content-Type", string(desc.MediaType))
@@ -236,7 +172,7 @@ func handleManifestRequest(c *gin.Context, imageRef, reference string) {
 }
 
 // handleBlobRequest 处理blob请求
-func handleBlobRequest(c *gin.Context, imageRef, digest string) {
+func (svc *Service) handleBlobRequest(c *gin.Context, imageRef, digest string) {
 	digestRef, err := name.NewDigest(fmt.Sprintf("%s@%s", imageRef, digest))
 	if err != nil {
 		fmt.Printf("解析digest引用失败: %v\n", err)
@@ -244,7 +180,7 @@ func handleBlobRequest(c *gin.Context, imageRef, digest string) {
 		return
 	}
 
-	layer, err := remote.Layer(digestRef, dockerProxy.options...)
+	layer, err := remote.Layer(digestRef, svc.docker.options...)
 	if err != nil {
 		fmt.Printf("获取layer失败: %v\n", err)
 		c.String(http.StatusNotFound, "Layer not found")
@@ -277,7 +213,7 @@ func handleBlobRequest(c *gin.Context, imageRef, digest string) {
 }
 
 // handleTagsRequest 处理tags列表请求
-func handleTagsRequest(c *gin.Context, imageRef string) {
+func (svc *Service) handleTagsRequest(c *gin.Context, imageRef string) {
 	repo, err := name.NewRepository(imageRef)
 	if err != nil {
 		fmt.Printf("解析repository失败: %v\n", err)
@@ -285,7 +221,7 @@ func handleTagsRequest(c *gin.Context, imageRef string) {
 		return
 	}
 
-	tags, err := remote.List(repo, dockerProxy.options...)
+	tags, err := remote.List(repo, svc.docker.options...)
 	if err != nil {
 		fmt.Printf("获取tags失败: %v\n", err)
 		c.String(http.StatusNotFound, "Tags not found")
@@ -293,7 +229,7 @@ func handleTagsRequest(c *gin.Context, imageRef string) {
 	}
 
 	response := map[string]interface{}{
-		"name": strings.TrimPrefix(imageRef, dockerProxy.registry.Name()+"/"),
+		"name": strings.TrimPrefix(imageRef, svc.docker.registry.Name()+"/"),
 		"tags": tags,
 	}
 
@@ -301,19 +237,33 @@ func handleTagsRequest(c *gin.Context, imageRef string) {
 }
 
 // ProxyDockerAuthGin Docker认证代理
-func ProxyDockerAuthGin(c *gin.Context) {
-	if utils.IsTokenCacheEnabled() {
-		proxyDockerAuthWithCache(c)
+func (svc *Service) ProxyDockerAuthGin(c *gin.Context) {
+	service := c.Query("service")
+	if len(c.Request.URL.Query()["service"]) > 1 {
+		c.AbortWithStatus(400)
+		return
+	}
+	target := c.GetString("target")
+	if service == "" || service == "registry.docker.io" || service == "docker.io" {
+		service = "docker.io"
+	}
+	reg, ok := svc.cfg.Registries[service]
+	if !ok || !reg.Enabled || (target != "auto" && target != service) || (service != "docker.io" && reg.AuthHost == "") {
+		c.AbortWithStatus(403)
+		return
+	}
+	if svc.cfg.TokenCache.Enabled && c.GetHeader("Authorization") == "" {
+		svc.proxyDockerAuthWithCache(c)
 	} else {
-		proxyDockerAuthOriginal(c)
+		svc.proxyDockerAuthOriginal(c)
 	}
 }
 
 // proxyDockerAuthWithCache 带缓存的认证代理
-func proxyDockerAuthWithCache(c *gin.Context) {
+func (svc *Service) proxyDockerAuthWithCache(c *gin.Context) {
 	cacheKey := utils.BuildTokenCacheKey(c.Request.URL.RawQuery)
 
-	if cachedToken := utils.GlobalCache.GetToken(cacheKey); cachedToken != "" {
+	if cachedToken := svc.cache.GetToken(cacheKey); cachedToken != "" {
 		utils.WriteTokenResponse(c, cachedToken)
 		return
 	}
@@ -324,11 +274,11 @@ func proxyDockerAuthWithCache(c *gin.Context) {
 	}
 	c.Writer = recorder
 
-	proxyDockerAuthOriginal(c)
+	svc.proxyDockerAuthOriginal(c)
 
 	if recorder.statusCode == 200 && len(recorder.body) > 0 {
 		ttl := utils.ExtractTTLFromResponse(recorder.body)
-		utils.GlobalCache.SetToken(cacheKey, string(recorder.body), ttl)
+		svc.cache.SetToken(cacheKey, string(recorder.body), ttl)
 	}
 
 	c.Writer = recorder.ResponseWriter
@@ -351,12 +301,12 @@ func (r *ResponseRecorder) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-func proxyDockerAuthOriginal(c *gin.Context) {
-	authURL := buildDockerAuthURL(c)
+func (svc *Service) proxyDockerAuthOriginal(c *gin.Context) {
+	authURL := svc.buildDockerAuthURL(c)
 
 	client := &http.Client{
 		Timeout:   30 * time.Second,
-		Transport: utils.GetGlobalHTTPClient().Transport,
+		Transport: svc.client.Transport,
 	}
 
 	req, err := http.NewRequestWithContext(
@@ -385,7 +335,7 @@ func proxyDockerAuthOriginal(c *gin.Context) {
 
 	proxyHost := c.Request.Host
 	if proxyHost == "" {
-		cfg := config.GetConfig()
+		cfg := svc.cfg
 		proxyHost = fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
 		if cfg.Server.Host == "0.0.0.0" {
 			proxyHost = fmt.Sprintf("localhost:%d", cfg.Server.Port)
@@ -395,7 +345,7 @@ func proxyDockerAuthOriginal(c *gin.Context) {
 	for key, values := range resp.Header {
 		for _, value := range values {
 			if key == "Www-Authenticate" {
-				value = rewriteAuthHeader(value, proxyHost)
+				value = svc.rewriteAuthHeader(value, proxyHost)
 			}
 			c.Header(key, value)
 		}
@@ -409,8 +359,8 @@ func proxyDockerAuthOriginal(c *gin.Context) {
 
 // buildDockerAuthURL 根据 token 请求的 service 参数选择上游认证地址。
 // AuthHost 已包含路径（如 ghcr.io/token、quay.io/v2/auth），不再拼接本机 Path，避免 /token/token。
-func buildDockerAuthURL(c *gin.Context) string {
-	authHost := resolveAuthHost(c.Query("service"))
+func (svc *Service) buildDockerAuthURL(c *gin.Context) string {
+	authHost := svc.resolveAuthHost(c.Query("service"))
 	var authURL string
 	if authHost != "" {
 		authURL = "https://" + authHost
@@ -424,28 +374,22 @@ func buildDockerAuthURL(c *gin.Context) string {
 }
 
 // resolveAuthHost 用 service 匹配已启用 Registry 的 AuthHost；Docker Hub 返回空串走默认路径。
-func resolveAuthHost(service string) string {
+func (svc *Service) resolveAuthHost(service string) string {
 	if service == "" || service == "registry.docker.io" || service == "docker.io" {
 		return ""
 	}
 
-	cfg := config.GetConfig()
-	for domain, mapping := range cfg.Registries {
-		if !mapping.Enabled || mapping.AuthHost == "" {
-			continue
-		}
-		if service == domain || service == mapping.Upstream {
-			return mapping.AuthHost
-		}
+	if reg, ok := svc.cfg.Registries[service]; ok && reg.Enabled {
+		return reg.AuthHost
 	}
 	return ""
 }
 
 // rewriteAuthHeader 将上游认证 realm 统一改写到本机 /token，避免 quay 等变成 /v2/auth 误入 Registry 路由。
-func rewriteAuthHeader(authHeader, proxyHost string) string {
+func (svc *Service) rewriteAuthHeader(authHeader, proxyHost string) string {
 	proxyToken := "http://" + proxyHost + "/token"
 
-	cfg := config.GetConfig()
+	cfg := svc.cfg
 	for _, mapping := range cfg.Registries {
 		if mapping.AuthHost == "" {
 			continue
@@ -459,9 +403,9 @@ func rewriteAuthHeader(authHeader, proxyHost string) string {
 }
 
 // handleMultiRegistryRequest 处理多Registry请求
-func handleMultiRegistryRequest(c *gin.Context, registryDomain, remainingPath string) {
-	mapping, exists := registryDetector.getRegistryMapping(registryDomain)
-	if !exists {
+func (svc *Service) handleMultiRegistryRequest(c *gin.Context, registryDomain, remainingPath string) {
+	mapping, exists := svc.cfg.Registries[registryDomain]
+	if !exists || !mapping.Enabled {
 		c.String(http.StatusBadRequest, "Registry not configured")
 		return
 	}
@@ -473,7 +417,7 @@ func handleMultiRegistryRequest(c *gin.Context, registryDomain, remainingPath st
 	}
 
 	fullImageName := registryDomain + "/" + imageName
-	if allowed, reason := utils.GlobalAccessController.CheckDockerAccess(fullImageName); !allowed {
+	if allowed, reason := svc.access.CheckDockerAccess(fullImageName); !allowed {
 		fmt.Printf("镜像 %s 访问被拒绝: %s\n", fullImageName, reason)
 		c.String(http.StatusForbidden, "镜像访问被限制")
 		return
@@ -483,22 +427,22 @@ func handleMultiRegistryRequest(c *gin.Context, registryDomain, remainingPath st
 
 	switch apiType {
 	case "manifests":
-		handleUpstreamManifestRequest(c, upstreamImageRef, reference, mapping)
+		svc.handleUpstreamManifestRequest(c, upstreamImageRef, reference, mapping)
 	case "blobs":
-		handleUpstreamBlobRequest(c, upstreamImageRef, reference, mapping)
+		svc.handleUpstreamBlobRequest(c, upstreamImageRef, reference, mapping)
 	case "tags":
-		handleUpstreamTagsRequest(c, upstreamImageRef, mapping)
+		svc.handleUpstreamTagsRequest(c, upstreamImageRef, mapping)
 	default:
 		c.String(http.StatusNotFound, "API endpoint not found")
 	}
 }
 
 // handleUpstreamManifestRequest 处理上游Registry的manifest请求
-func handleUpstreamManifestRequest(c *gin.Context, imageRef, reference string, mapping config.RegistryMapping) {
-	if utils.IsCacheEnabled() && c.Request.Method == http.MethodGet {
+func (svc *Service) handleUpstreamManifestRequest(c *gin.Context, imageRef, reference string, mapping config.RegistryMapping) {
+	if svc.cfg.TokenCache.Enabled && c.Request.Method == http.MethodGet {
 		cacheKey := utils.BuildManifestCacheKey(imageRef, reference)
 
-		if cachedItem := utils.GlobalCache.Get(cacheKey); cachedItem != nil {
+		if cachedItem := svc.cache.Get(cacheKey); cachedItem != nil {
 			utils.WriteCachedResponse(c, cachedItem)
 			return
 		}
@@ -519,7 +463,7 @@ func handleUpstreamManifestRequest(c *gin.Context, imageRef, reference string, m
 		return
 	}
 
-	options := createUpstreamOptions(mapping)
+	options := svc.createUpstreamOptions(mapping)
 
 	if c.Request.Method == http.MethodHead {
 		desc, err := remote.Head(ref, options...)
@@ -546,10 +490,10 @@ func handleUpstreamManifestRequest(c *gin.Context, imageRef, reference string, m
 			"Content-Length":        fmt.Sprintf("%d", len(desc.Manifest)),
 		}
 
-		if utils.IsCacheEnabled() {
+		if svc.cfg.TokenCache.Enabled {
 			cacheKey := utils.BuildManifestCacheKey(imageRef, reference)
-			ttl := utils.GetManifestTTL(reference)
-			utils.GlobalCache.Set(cacheKey, desc.Manifest, string(desc.MediaType), headers, ttl)
+			ttl := utils.GetManifestTTL(svc.cfg, reference)
+			svc.cache.Set(cacheKey, desc.Manifest, string(desc.MediaType), headers, ttl)
 		}
 
 		c.Header("Content-Type", string(desc.MediaType))
@@ -562,7 +506,7 @@ func handleUpstreamManifestRequest(c *gin.Context, imageRef, reference string, m
 }
 
 // handleUpstreamBlobRequest 处理上游Registry的blob请求
-func handleUpstreamBlobRequest(c *gin.Context, imageRef, digest string, mapping config.RegistryMapping) {
+func (svc *Service) handleUpstreamBlobRequest(c *gin.Context, imageRef, digest string, mapping config.RegistryMapping) {
 	digestRef, err := name.NewDigest(fmt.Sprintf("%s@%s", imageRef, digest))
 	if err != nil {
 		fmt.Printf("解析digest引用失败: %v\n", err)
@@ -570,7 +514,7 @@ func handleUpstreamBlobRequest(c *gin.Context, imageRef, digest string, mapping 
 		return
 	}
 
-	options := createUpstreamOptions(mapping)
+	options := svc.createUpstreamOptions(mapping)
 	layer, err := remote.Layer(digestRef, options...)
 	if err != nil {
 		fmt.Printf("获取layer失败: %v\n", err)
@@ -604,7 +548,7 @@ func handleUpstreamBlobRequest(c *gin.Context, imageRef, digest string, mapping 
 }
 
 // handleUpstreamTagsRequest 处理上游Registry的tags请求
-func handleUpstreamTagsRequest(c *gin.Context, imageRef string, mapping config.RegistryMapping) {
+func (svc *Service) handleUpstreamTagsRequest(c *gin.Context, imageRef string, mapping config.RegistryMapping) {
 	repo, err := name.NewRepository(imageRef)
 	if err != nil {
 		fmt.Printf("解析repository失败: %v\n", err)
@@ -612,7 +556,7 @@ func handleUpstreamTagsRequest(c *gin.Context, imageRef string, mapping config.R
 		return
 	}
 
-	options := createUpstreamOptions(mapping)
+	options := svc.createUpstreamOptions(mapping)
 	tags, err := remote.List(repo, options...)
 	if err != nil {
 		fmt.Printf("获取tags失败: %v\n", err)
@@ -629,11 +573,11 @@ func handleUpstreamTagsRequest(c *gin.Context, imageRef string, mapping config.R
 }
 
 // createUpstreamOptions 创建上游Registry选项
-func createUpstreamOptions(mapping config.RegistryMapping) []remote.Option {
+func (svc *Service) createUpstreamOptions(mapping config.RegistryMapping) []remote.Option {
 	options := []remote.Option{
 		remote.WithAuth(authn.Anonymous),
 		remote.WithUserAgent("hubproxy/go-containerregistry"),
-		remote.WithTransport(utils.GetGlobalHTTPClient().Transport),
+		remote.WithTransport(svc.client.Transport),
 	}
 
 	// 预留将来不同Registry的差异化认证逻辑扩展点

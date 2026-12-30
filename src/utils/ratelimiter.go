@@ -13,8 +13,7 @@ import (
 )
 
 const (
-	CleanupInterval = 20 * time.Minute
-	MaxIPCacheSize  = 10000
+	MaxIPCacheSize = 10000
 )
 
 // 可信反代
@@ -47,15 +46,17 @@ type rateLimiterEntry struct {
 	lastAccess time.Time
 }
 
-// InitGlobalLimiter 初始化全局限流器
-func InitGlobalLimiter() *IPRateLimiter {
-	cfg := config.GetConfig()
+func NewLimiter(cfg *config.AppConfig) *IPRateLimiter {
 
 	whitelist := make([]*net.IPNet, 0, len(cfg.Security.WhiteList))
 	for _, item := range cfg.Security.WhiteList {
 		if item = strings.TrimSpace(item); item != "" {
 			if !strings.Contains(item, "/") {
-				item = item + "/32"
+				if strings.Contains(item, ":") {
+					item += "/128"
+				} else {
+					item += "/32"
+				}
 			}
 			_, ipnet, err := net.ParseCIDR(item)
 			if err == nil {
@@ -70,7 +71,11 @@ func InitGlobalLimiter() *IPRateLimiter {
 	for _, item := range cfg.Security.BlackList {
 		if item = strings.TrimSpace(item); item != "" {
 			if !strings.Contains(item, "/") {
-				item = item + "/32"
+				if strings.Contains(item, ":") {
+					item += "/128"
+				} else {
+					item += "/32"
+				}
 			}
 			_, ipnet, err := net.ParseCIDR(item)
 			if err == nil {
@@ -95,39 +100,19 @@ func InitGlobalLimiter() *IPRateLimiter {
 		whitelistLimiter: rate.NewLimiter(rate.Inf, burstSize),
 	}
 
-	go limiter.cleanupRoutine()
-
 	return limiter
 }
-
-// cleanupRoutine 定期清理过期的限流器
-func (i *IPRateLimiter) cleanupRoutine() {
-	ticker := time.NewTicker(CleanupInterval)
-	defer ticker.Stop()
-
-	for range ticker.C {
-		now := time.Now()
-		expired := make([]string, 0)
-
-		i.mu.RLock()
-		for ip, entry := range i.ips {
-			if now.Sub(entry.lastAccess) > 2*time.Hour {
-				expired = append(expired, ip)
-			}
+func (i *IPRateLimiter) Cleanup() {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	now := time.Now()
+	for ip, e := range i.ips {
+		if now.Sub(e.lastAccess) > 2*time.Hour {
+			delete(i.ips, ip)
 		}
-		i.mu.RUnlock()
-
-		if len(expired) > 0 || len(i.ips) > MaxIPCacheSize {
-			i.mu.Lock()
-			for _, ip := range expired {
-				delete(i.ips, ip)
-			}
-
-			if len(i.ips) > MaxIPCacheSize {
-				i.ips = make(map[string]*rateLimiterEntry)
-			}
-			i.mu.Unlock()
-		}
+	}
+	if len(i.ips) > MaxIPCacheSize {
+		clear(i.ips)
 	}
 }
 

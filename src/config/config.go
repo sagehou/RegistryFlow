@@ -1,28 +1,27 @@
 package config
 
 import (
-	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
-
-	"github.com/pelletier/go-toml/v2"
 )
 
 // RegistryMapping Registry映射配置
 type RegistryMapping struct {
-	Upstream string `toml:"upstream"`
-	AuthHost string `toml:"authHost"`
-	AuthType string `toml:"authType"`
-	Enabled  bool   `toml:"enabled"`
+	Hosts    []string `toml:"hosts"`
+	Upstream string   `toml:"upstream"`
+	AuthHost string   `toml:"authHost"`
+	AuthType string   `toml:"authType"`
+	Enabled  bool     `toml:"enabled"`
 }
 
 // AppConfig 应用配置结构体
 type AppConfig struct {
-	Routes  map[string]string `toml:"routes"`
-	Modules struct {
+	Schema      int               `toml:"schema"`
+	SharedHosts []string          `toml:"sharedHosts"`
+	Routes      map[string]string `toml:"-" json:"-"` // generated dispatch index only
+	Modules     struct {
 		Git         bool `toml:"git"`
 		HuggingFace bool `toml:"huggingface"`
 		Registry    bool `toml:"registry"`
@@ -65,16 +64,6 @@ type AppConfig struct {
 		DefaultTTL string `toml:"defaultTTL"`
 	} `toml:"tokenCache"`
 }
-
-var (
-	appConfig     *AppConfig
-	appConfigLock sync.RWMutex
-
-	cachedConfig     *AppConfig
-	configCacheTime  time.Time
-	configCacheTTL   = 5 * time.Second
-	configCacheMutex sync.RWMutex
-)
 
 // DefaultConfig 返回默认配置
 func DefaultConfig() *AppConfig {
@@ -121,6 +110,7 @@ func DefaultConfig() *AppConfig {
 			MaxImages: 10,
 		},
 		Registries: map[string]RegistryMapping{
+			"docker.io": {Upstream: "registry-1.docker.io", Enabled: true},
 			"ghcr.io": {
 				Upstream: "ghcr.io",
 				AuthHost: "ghcr.io/token",
@@ -159,79 +149,14 @@ func DefaultConfig() *AppConfig {
 	return cfg
 }
 
-// GetConfig 安全地获取配置副本
-func GetConfig() *AppConfig {
-	configCacheMutex.RLock()
-	if cachedConfig != nil && time.Since(configCacheTime) < configCacheTTL {
-		config := cachedConfig
-		configCacheMutex.RUnlock()
-		return config
-	}
-	configCacheMutex.RUnlock()
-
-	configCacheMutex.Lock()
-	defer configCacheMutex.Unlock()
-
-	if cachedConfig != nil && time.Since(configCacheTime) < configCacheTTL {
-		return cachedConfig
-	}
-
-	appConfigLock.RLock()
-	if appConfig == nil {
-		appConfigLock.RUnlock()
-		defaultCfg := DefaultConfig()
-		cachedConfig = defaultCfg
-		configCacheTime = time.Now()
-		return defaultCfg
-	}
-
-	configCopy := *appConfig
-	configCopy.Security.WhiteList = append([]string(nil), appConfig.Security.WhiteList...)
-	configCopy.Security.BlackList = append([]string(nil), appConfig.Security.BlackList...)
-	configCopy.Access.WhiteList = append([]string(nil), appConfig.Access.WhiteList...)
-	configCopy.Access.BlackList = append([]string(nil), appConfig.Access.BlackList...)
-	appConfigLock.RUnlock()
-
-	cachedConfig = &configCopy
-	configCacheTime = time.Now()
-
-	return cachedConfig
-}
-
-// setConfig 安全地设置配置
-func setConfig(cfg *AppConfig) {
-	appConfigLock.Lock()
-	defer appConfigLock.Unlock()
-	appConfig = cfg
-
-	configCacheMutex.Lock()
-	cachedConfig = nil
-	configCacheMutex.Unlock()
-}
-
-func configFilePath() string {
+func FilePath() string {
 	if path := strings.TrimSpace(os.Getenv("CONFIG_PATH")); path != "" {
+		if fi, err := os.Stat(path); err == nil && fi.IsDir() {
+			return filepath.Join(path, "config.toml")
+		}
 		return path
 	}
 	return "config.toml"
-}
-
-func LoadConfig() error {
-	cfg := DefaultConfig()
-	path := configFilePath()
-
-	if data, err := os.ReadFile(path); err == nil {
-		if err := toml.Unmarshal(data, cfg); err != nil {
-			return fmt.Errorf("解析配置文件 %s 失败: %v", path, err)
-		}
-	} else {
-		fmt.Printf("未找到配置文件 %s，使用默认配置\n", path)
-	}
-
-	overrideFromEnv(cfg)
-	setConfig(cfg)
-
-	return nil
 }
 
 // overrideFromEnv 从环境变量覆盖配置

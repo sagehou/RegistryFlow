@@ -3,6 +3,7 @@ module hubproxy
 go 1.26
 
 require (
+	github.com/fsnotify/fsnotify v1.9.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/google/go-containerregistry v0.21.5
 	github.com/pelletier/go-toml/v2 v2.3.1

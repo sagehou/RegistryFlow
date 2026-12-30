@@ -24,11 +24,11 @@ proxy = "socks5://127.0.0.1:1080"
 	t.Setenv("SERVER_PORT", "6001")
 	t.Setenv("ACCESS_PROXY", "")
 
-	if err := LoadConfig(); err != nil {
+	cfg, err := Read()
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	cfg := GetConfig()
 	if cfg.Server.Host != "127.0.0.1" {
 		t.Fatalf("Server.Host = %q", cfg.Server.Host)
 	}

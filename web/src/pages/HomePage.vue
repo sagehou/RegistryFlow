@@ -38,9 +38,9 @@ const dockerExamples = computed(() => [
     id: 'ghcr',
     label: 'GHCR',
     original: 'docker pull ghcr.io/org/app',
-    accelerated: `docker pull ${host.value}/ghcr.io/org/app`,
+    accelerated: `docker pull ${host.value}/${modules.target === 'auto' ? 'ghcr.io/' : ''}org/app`,
   },
-])
+].filter(item => modules.registries[item.id === 'ghcr' ? 'ghcr.io' : 'docker.io']))
 
 const allowedHosts = [
   'github.com/',
@@ -140,7 +140,7 @@ function onOpen() {
       </Transition>
     </section>
 
-    <section v-if="modules.registry" class="space-y-6 pt-12">
+    <section v-if="dockerExamples.length" class="space-y-6 pt-12">
       <div class="space-y-1 text-center">
         <h2 class="text-sm font-semibold tracking-[0.16em] text-muted-foreground uppercase">
           Docker 镜像加速

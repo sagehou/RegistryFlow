@@ -8,6 +8,58 @@ concurrency:
   group: registryflow-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  reload:
+    name: Hot reload (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    env:
+      REGISTRYFLOW_IMAGE: registryflow:reload
+      REGISTRYFLOW_CONFIG: ./test-config
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and start with a read-only configuration directory
+        run: |
+          docker build -t registryflow:reload .
+          mkdir test-config
+          cp config.toml test-config/
+          docker compose up --no-build --pull never -d
+      - name: Replace configuration, reject bad TOML and recover on SIGHUP
+        run: |
+          base=http://127.0.0.1:5500
+          curl --retry 8 --retry-connrefused -fsS "$base/ready"
+          id=$(docker compose ps -q registryflow)
+          start=$(docker inspect -f '{{.State.StartedAt}}' "$id")
+          expect_registry() {
+            for i in {1..30}; do
+              if curl -fsS "$base/api/modules" | jq -e ".registry == $1"; then return 0; fi
+              sleep 0.5
+            done
+            return 1
+          }
+          expect_registry true
+          sed 's/^registry = true/registry = false/' config.toml > test-config/new
+          mv test-config/new test-config/config.toml
+          expect_registry false
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$base/v2/")" = 404
+          echo '[invalid' > test-config/config.toml
+          docker kill --signal HUP "$id"
+          sleep 1
+          docker logs "$id" 2>&1 | grep 'configuration rejected'
+          expect_registry false
+          cp config.toml test-config/config.toml
+          docker kill --signal HUP "$id"
+          expect_registry true
+          curl -fsS "$base/v2/"
+          test "$(docker inspect -f '{{.State.StartedAt}}' "$id")" = "$start"
+      - if: always()
+        run: docker compose logs && docker compose down
+
   verify:
     env:
       REGISTRYFLOW_IMAGE: registryflow:ci
@@ -27,7 +79,7 @@ jobs:
         with:
           go-version-file: src/go.mod
           cache-dependency-path: src/go.sum
-      - run: cd src && go test ./... && CGO_ENABLED=0 go build -o /tmp/registryflow .
+      - run: cd src && go test -race ./... && CGO_ENABLED=0 go build -o /tmp/registryflow .
       - run: |
           docker build -t registryflow:ci .
           docker compose up --no-build --pull never -d
@@ -54,7 +106,7 @@ jobs:
 
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: verify
+    needs: [verify, reload]
     runs-on: ubuntu-latest
     permissions:
       contents: read

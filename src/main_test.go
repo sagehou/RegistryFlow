@@ -24,19 +24,15 @@ func newTestRouter(t *testing.T, configBody string) *gin.Engine {
 	}
 
 	t.Setenv("CONFIG_PATH", path)
-	if err := config.LoadConfig(); err != nil {
+	cfg, err := config.Read()
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	utils.InitHTTPClients()
-	globalLimiter = utils.InitGlobalLimiter()
-	handlers.InitDockerProxy()
-	handlers.InitImageStreamer()
-	handlers.InitDebouncer()
-
-	cfg := config.GetConfig()
 	cfg.Routes = map[string]string{"example.com": "auto"}
-	return buildRouter(cfg)
+	svc := handlers.NewService(cfg)
+	t.Cleanup(svc.Close)
+	return buildRouter(cfg, svc, utils.NewLimiter(cfg))
+
 }
 
 func performRequest(router http.Handler, method, path, body string) *httptest.ResponseRecorder {

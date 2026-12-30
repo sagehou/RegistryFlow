@@ -25,8 +25,6 @@ type UniversalCache struct {
 	cache sync.Map
 }
 
-var GlobalCache = &UniversalCache{}
-
 // Get 获取缓存项
 func (c *UniversalCache) Get(key string) *CachedItem {
 	if v, ok := c.cache.Load(key); ok {
@@ -72,8 +70,7 @@ func BuildManifestCacheKey(imageRef, reference string) string {
 	return BuildCacheKey("manifest", key)
 }
 
-func GetManifestTTL(reference string) time.Duration {
-	cfg := config.GetConfig()
+func GetManifestTTL(cfg *config.AppConfig, reference string) time.Duration {
 	defaultTTL := 30 * time.Minute
 	if cfg.TokenCache.DefaultTTL != "" {
 		if parsed, err := time.ParseDuration(cfg.TokenCache.DefaultTTL); err == nil {
@@ -128,37 +125,12 @@ func WriteCachedResponse(c *gin.Context, item *CachedItem) {
 	c.Data(200, item.ContentType, item.Data)
 }
 
-// IsCacheEnabled 检查缓存是否启用
-func IsCacheEnabled() bool {
-	cfg := config.GetConfig()
-	return cfg.TokenCache.Enabled
-}
-
-// IsTokenCacheEnabled 检查token缓存是否启用
-func IsTokenCacheEnabled() bool {
-	return IsCacheEnabled()
-}
-
-// 定期清理过期缓存
-func init() {
-	go func() {
-		ticker := time.NewTicker(20 * time.Minute)
-		defer ticker.Stop()
-
-		for range ticker.C {
-			now := time.Now()
-			expiredKeys := make([]string, 0)
-
-			GlobalCache.cache.Range(func(key, value interface{}) bool {
-				if cached := value.(*CachedItem); now.After(cached.ExpiresAt) {
-					expiredKeys = append(expiredKeys, key.(string))
-				}
-				return true
-			})
-
-			for _, key := range expiredKeys {
-				GlobalCache.cache.Delete(key)
-			}
+func (c *UniversalCache) Cleanup() {
+	now := time.Now()
+	c.cache.Range(func(k, v any) bool {
+		if now.After(v.(*CachedItem).ExpiresAt) {
+			c.cache.CompareAndDelete(k, v)
 		}
-	}()
+		return true
+	})
 }

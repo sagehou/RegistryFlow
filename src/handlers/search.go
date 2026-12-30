@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"hubproxy/utils"
 )
 
 // SearchResult Docker Hub搜索结果
@@ -89,13 +88,6 @@ type Cache struct {
 	maxSize int
 }
 
-var (
-	searchCache = &Cache{
-		data:    make(map[string]cacheEntry),
-		maxSize: maxCacheSize,
-	}
-)
-
 func (c *Cache) Get(key string) (interface{}, bool) {
 	c.mu.RLock()
 	entry, exists := c.data[key]
@@ -148,18 +140,6 @@ func (c *Cache) cleanupExpiredLocked() {
 	}
 }
 
-func startSearchCleanup() {
-	go func() {
-		ticker := time.NewTicker(5 * time.Minute)
-		defer ticker.Stop()
-
-		for range ticker.C {
-			searchCache.Cleanup()
-		}
-	}()
-}
-
-// normalizeRepository 统一规范化仓库信息
 func normalizeRepository(repo *Repository) {
 	if repo.IsOfficial {
 		repo.Namespace = "library"
@@ -184,17 +164,17 @@ func normalizeRepository(repo *Repository) {
 }
 
 // searchDockerHub 搜索镜像
-func searchDockerHub(ctx context.Context, query string, page, pageSize int) (*SearchResult, error) {
-	return searchDockerHubWithDepth(ctx, query, page, pageSize, 0)
+func (svc *Service) searchDockerHub(ctx context.Context, query string, page, pageSize int) (*SearchResult, error) {
+	return svc.searchDockerHubWithDepth(ctx, query, page, pageSize, 0)
 }
 
-func searchDockerHubWithDepth(ctx context.Context, query string, page, pageSize int, depth int) (*SearchResult, error) {
+func (svc *Service) searchDockerHubWithDepth(ctx context.Context, query string, page, pageSize int, depth int) (*SearchResult, error) {
 	if depth > 1 {
 		return nil, fmt.Errorf("搜索请求过于复杂，请尝试更具体的关键词")
 	}
 	cacheKey := fmt.Sprintf("search:%s:%d:%d", query, page, pageSize)
 
-	if cached, ok := searchCache.Get(cacheKey); ok {
+	if cached, ok := svc.searchCache.Get(cacheKey); ok {
 		return cached.(*SearchResult), nil
 	}
 
@@ -230,7 +210,7 @@ func searchDockerHubWithDepth(ctx context.Context, query string, page, pageSize 
 
 	fullURL = fullURL + "?" + params.Encode()
 
-	resp, err := utils.GetSearchHTTPClient().Get(fullURL)
+	resp, err := svc.searchClient.Get(fullURL)
 	if err != nil {
 		return nil, fmt.Errorf("请求Docker Hub API失败: %v", err)
 	}
@@ -247,7 +227,7 @@ func searchDockerHubWithDepth(ctx context.Context, query string, page, pageSize 
 			return nil, fmt.Errorf("请求过于频繁，请稍后重试")
 		case http.StatusNotFound:
 			if isUserRepo && namespace != "" {
-				return searchDockerHubWithDepth(ctx, repoName, page, pageSize, depth+1)
+				return svc.searchDockerHubWithDepth(ctx, repoName, page, pageSize, depth+1)
 			}
 			return nil, fmt.Errorf("未找到相关镜像")
 		case http.StatusBadGateway, http.StatusServiceUnavailable:
@@ -285,7 +265,7 @@ func searchDockerHubWithDepth(ctx context.Context, query string, page, pageSize 
 		}
 
 		if len(result.Results) == 0 {
-			return searchDockerHubWithDepth(ctx, repoName, page, pageSize, depth+1)
+			return svc.searchDockerHubWithDepth(ctx, repoName, page, pageSize, depth+1)
 		}
 
 		result.Count = len(result.Results)
@@ -311,7 +291,7 @@ func searchDockerHubWithDepth(ctx context.Context, query string, page, pageSize 
 		}
 	}
 
-	searchCache.Set(cacheKey, result)
+	svc.searchCache.Set(cacheKey, result)
 	return result, nil
 }
 
@@ -331,7 +311,7 @@ func isRetryableError(err error) bool {
 }
 
 // getRepositoryTags 获取仓库标签信息
-func getRepositoryTags(ctx context.Context, namespace, name string, page, pageSize int) ([]TagInfo, bool, error) {
+func (svc *Service) getRepositoryTags(ctx context.Context, namespace, name string, page, pageSize int) ([]TagInfo, bool, error) {
 	if namespace == "" || name == "" {
 		return nil, false, fmt.Errorf("无效输入：命名空间和名称不能为空")
 	}
@@ -344,7 +324,7 @@ func getRepositoryTags(ctx context.Context, namespace, name string, page, pageSi
 	}
 
 	cacheKey := fmt.Sprintf("tags:%s:%s:page_%d", namespace, name, page)
-	if cached, ok := searchCache.Get(cacheKey); ok {
+	if cached, ok := svc.searchCache.Get(cacheKey); ok {
 		result := cached.(TagPageResult)
 		return result.Tags, result.HasMore, nil
 	}
@@ -357,7 +337,7 @@ func getRepositoryTags(ctx context.Context, namespace, name string, page, pageSi
 
 	fullURL := baseURL + "?" + params.Encode()
 
-	pageResult, err := fetchTagPage(ctx, fullURL, 3)
+	pageResult, err := svc.fetchTagPage(ctx, fullURL, 3)
 	if err != nil {
 		return nil, false, fmt.Errorf("获取标签失败: %v", err)
 	}
@@ -365,12 +345,12 @@ func getRepositoryTags(ctx context.Context, namespace, name string, page, pageSi
 	hasMore := pageResult.Next != ""
 
 	result := TagPageResult{Tags: pageResult.Results, HasMore: hasMore}
-	searchCache.SetWithTTL(cacheKey, result, 30*time.Minute)
+	svc.searchCache.SetWithTTL(cacheKey, result, 30*time.Minute)
 
 	return pageResult.Results, hasMore, nil
 }
 
-func fetchTagPage(ctx context.Context, url string, maxRetries int) (*struct {
+func (svc *Service) fetchTagPage(ctx context.Context, url string, maxRetries int) (*struct {
 	Count    int       `json:"count"`
 	Next     string    `json:"next"`
 	Previous string    `json:"previous"`
@@ -383,7 +363,7 @@ func fetchTagPage(ctx context.Context, url string, maxRetries int) (*struct {
 			time.Sleep(time.Duration(retry) * 500 * time.Millisecond)
 		}
 
-		resp, err := utils.GetSearchHTTPClient().Get(url)
+		resp, err := svc.searchClient.Get(url)
 		if err != nil {
 			lastErr = err
 			if isRetryableError(err) && retry < maxRetries-1 {
@@ -467,8 +447,8 @@ func sendErrorResponse(c *gin.Context, message string) {
 }
 
 // RegisterSearchRoute 注册搜索与标签相关 API 路由。
-func RegisterSearchRoute(r *gin.Engine) {
-	startSearchCleanup()
+func (svc *Service) RegisterSearchRoute(r *gin.Engine) {
+
 	r.GET("/api/search", func(c *gin.Context) {
 		query := c.Query("q")
 		if query == "" {
@@ -478,7 +458,7 @@ func RegisterSearchRoute(r *gin.Engine) {
 
 		page, pageSize := parsePaginationParams(c, 25)
 
-		result, err := searchDockerHub(c.Request.Context(), query, page, pageSize)
+		result, err := svc.searchDockerHub(c.Request.Context(), query, page, pageSize)
 		if err != nil {
 			sendErrorResponse(c, err.Error())
 			return
@@ -498,7 +478,7 @@ func RegisterSearchRoute(r *gin.Engine) {
 
 		page, pageSize := parsePaginationParams(c, 100)
 
-		tags, hasMore, err := getRepositoryTags(c.Request.Context(), namespace, name, page, pageSize)
+		tags, hasMore, err := svc.getRepositoryTags(c.Request.Context(), namespace, name, page, pageSize)
 		if err != nil {
 			sendErrorResponse(c, err.Error())
 			return

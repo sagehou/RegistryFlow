@@ -57,20 +57,22 @@ enabled = true
 		t.Fatal(err)
 	}
 	t.Setenv("CONFIG_PATH", path)
-	if err := config.LoadConfig(); err != nil {
+	cfg, err := config.Read()
+	svc := &Service{cfg: cfg}
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got := resolveAuthHost(""); got != "" {
+	if got := svc.resolveAuthHost(""); got != "" {
 		t.Fatalf("empty service = %q", got)
 	}
-	if got := resolveAuthHost("registry.docker.io"); got != "" {
+	if got := svc.resolveAuthHost("registry.docker.io"); got != "" {
 		t.Fatalf("docker hub service = %q", got)
 	}
-	if got := resolveAuthHost("ghcr.io"); got != "ghcr.io/token" {
+	if got := svc.resolveAuthHost("ghcr.io"); got != "ghcr.io/token" {
 		t.Fatalf("ghcr.io = %q", got)
 	}
-	if got := resolveAuthHost("quay.io"); got != "quay.io/v2/auth" {
+	if got := svc.resolveAuthHost("quay.io"); got != "quay.io/v2/auth" {
 		t.Fatalf("quay.io = %q", got)
 	}
 }
@@ -87,7 +89,9 @@ enabled = true
 		t.Fatal(err)
 	}
 	t.Setenv("CONFIG_PATH", path)
-	if err := config.LoadConfig(); err != nil {
+	cfg, err := config.Read()
+	svc := &Service{cfg: cfg}
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -96,7 +100,7 @@ enabled = true
 	t.Run("docker hub keeps path", func(t *testing.T) {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequest(http.MethodGet, "/token?service=registry.docker.io&scope=repository:library/nginx:pull", nil)
-		got := buildDockerAuthURL(c)
+		got := svc.buildDockerAuthURL(c)
 		want := "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/nginx:pull"
 		if got != want {
 			t.Fatalf("got %q want %q", got, want)
@@ -106,7 +110,7 @@ enabled = true
 	t.Run("ghcr uses AuthHost without duplicating path", func(t *testing.T) {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequest(http.MethodGet, "/token?service=ghcr.io&scope=repository:foo/bar:pull", nil)
-		got := buildDockerAuthURL(c)
+		got := svc.buildDockerAuthURL(c)
 		want := "https://ghcr.io/token?service=ghcr.io&scope=repository:foo/bar:pull"
 		if got != want {
 			t.Fatalf("got %q want %q", got, want)
@@ -131,23 +135,25 @@ enabled = true
 		t.Fatal(err)
 	}
 	t.Setenv("CONFIG_PATH", path)
-	if err := config.LoadConfig(); err != nil {
+	cfg, err := config.Read()
+	svc := &Service{cfg: cfg}
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	got := rewriteAuthHeader(`Bearer realm="https://quay.io/v2/auth",service="quay.io"`, "proxy.example.com")
+	got := svc.rewriteAuthHeader(`Bearer realm="https://quay.io/v2/auth",service="quay.io"`, "proxy.example.com")
 	want := `Bearer realm="http://proxy.example.com/token",service="quay.io"`
 	if got != want {
 		t.Fatalf("quay rewrite: got %q want %q", got, want)
 	}
 
-	got = rewriteAuthHeader(`Bearer realm="https://ghcr.io/token",service="ghcr.io"`, "proxy.example.com")
+	got = svc.rewriteAuthHeader(`Bearer realm="https://ghcr.io/token",service="ghcr.io"`, "proxy.example.com")
 	want = `Bearer realm="http://proxy.example.com/token",service="ghcr.io"`
 	if got != want {
 		t.Fatalf("ghcr rewrite: got %q want %q", got, want)
 	}
 
-	got = rewriteAuthHeader(`Bearer realm="https://auth.docker.io/token",service="registry.docker.io"`, "proxy.example.com")
+	got = svc.rewriteAuthHeader(`Bearer realm="https://auth.docker.io/token",service="registry.docker.io"`, "proxy.example.com")
 	want = `Bearer realm="http://proxy.example.com/token",service="registry.docker.io"`
 	if got != want {
 		t.Fatalf("docker hub rewrite: got %q want %q", got, want)
