@@ -18,7 +18,7 @@ type Sample = {
 };
 export function Overview() {
   const [data, set] = useState<Sample>();
-  const [rates, plot] = useState<number[]>([]);
+  const [samples, plot] = useState<{ at: number; rate: number }[]>([]);
   const [error, fail] = useState(false);
   useEffect(() => {
     let stop = false,
@@ -31,7 +31,11 @@ export function Overview() {
         if (stop) return;
         const now = performance.now();
         const rate = (Math.max(0, next.sent - last) * 8) / 1000 / (now - time);
-        if (time) plot((old) => [...old.slice(-149), rate]);
+        if (time)
+          plot((old) => [
+            ...old.filter((s) => now - s.at < 300000),
+            { at: now, rate },
+          ]);
         last = next.sent;
         time = now;
         set(next);
@@ -49,6 +53,9 @@ export function Overview() {
   }, []);
   if (error) return <p>采样中断，正在重试</p>;
   if (!data) return <p>正在读取指标…</p>;
+  const rates = samples.map((s) => s.rate);
+  const first = samples[0]?.at ?? 0;
+  const span = (samples.at(-1)?.at ?? 0) - first;
   const max = Math.max(0.01, ...rates);
 
   const duration = data.uptime;
@@ -68,7 +75,10 @@ export function Overview() {
           : duration + " 秒";
   const points = rates
     .map((v, i) =>
-      [600 - (rates.length - i - 1) * 4, 94 - (v / max) * 88].join(","),
+      [
+        ((samples[i].at - first) * 600) / Math.max(span, 1),
+        94 - (v / max) * 88,
+      ].join(","),
     )
     .join(" ");
   const items = [
@@ -120,14 +130,14 @@ export function Overview() {
           <small>Mbps</small>
         </div>
         <div className="plot">
-          {rates.some((v) => v > 0) ? (
+          {span > 0 && rates.some((v) => v > 0) ? (
             <svg
               viewBox="0 0 600 100"
               preserveAspectRatio="none"
               aria-label="最近五分钟下行速率"
             >
               <polygon
-                points={`${600 - (rates.length - 1) * 4},94 ${points} 600,94`}
+                points={`0,94 ${points} 600,94`}
                 fill="currentColor"
                 opacity=".09"
               />
@@ -140,11 +150,14 @@ export function Overview() {
               />
             </svg>
           ) : (
-            <small>{rates.length ? "暂无下行流量" : "正在采样…"}</small>
+            <small>{span > 0 ? "暂无下行流量" : "正在采样…"}</small>
           )}
         </div>
         <div className="axis">
-          <span>5 分钟前</span>
+          <span>
+            {span > 0 ? Math.round(span / 1000) + " 秒前" : "采样开始"}
+          </span>
+          <span>峰值 {Math.max(0, ...rates).toFixed(2)} Mbps</span>
           <span>现在</span>
         </div>
       </div>
