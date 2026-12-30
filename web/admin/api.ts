@@ -11,7 +11,7 @@ export type Config = {
   registries: Record<string, Registry>;
   modules: Record<string, boolean>;
   sharedHosts: string[];
-  security: Lists;
+  security: Lists & {allowOnly: boolean};
   access: Lists;
 };
 type Lists = { whiteList: string[]; blackList: string[] };

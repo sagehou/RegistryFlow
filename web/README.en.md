@@ -6,7 +6,7 @@ The [proxy homepage](../README.en.md) uses Vue and the [admin console](../docs/a
 
 ## Build from source
 
-Run these commands from the repository root with Node.js 24 and Go 1.26.
+Run these commands from the repository root with Node.js 24 and Go 1.26.12.
 
 ```sh
 (cd web && npm ci && npm run build)

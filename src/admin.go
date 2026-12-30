@@ -187,6 +187,7 @@ func (m *manager) status(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	g := m.active.Load()
 	status := map[string]any{"revision": g.version, "schema": g.cfg.Schema, "managed": m.history != nil, "rejected": m.rejected, "version": Version, "diskMatches": unchanged(m.path, m.last)}
+	status["ddns"] = g.limiter.DNSStatus()
 	m.mu.Unlock()
 	respond(w, 200, status)
 }

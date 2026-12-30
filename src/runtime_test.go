@@ -207,3 +207,33 @@ func TestSampleConfig(t *testing.T) {
 		t.Fatalf("sample: %v", err)
 	}
 }
+
+func TestAllowOnlyReload(t *testing.T) {
+	m := setup(t, shared)
+	request := func(want int) {
+		t.Helper()
+		w := performRequest(m, "GET", "/api/modules", "")
+		if w.Code != want {
+			t.Fatalf("HTTP %d, want %d", w.Code, want)
+		}
+	}
+	request(200)
+	replace := func(rule string) error {
+		if err := os.WriteFile(m.path, []byte(shared+"\n[security]\nallowOnly=true\nwhiteList="+rule+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return m.reload()
+	}
+	if err := replace("['198.51.100.0/24']"); err != nil {
+		t.Fatal(err)
+	}
+	request(403)
+	if err := replace("[]"); err == nil {
+		t.Fatal("accepted empty strict list")
+	}
+	request(403)
+	if err := replace("['192.0.2.0/24']"); err != nil {
+		t.Fatal(err)
+	}
+	request(200)
+}

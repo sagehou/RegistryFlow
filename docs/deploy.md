@@ -93,3 +93,7 @@ REGISTRYFLOW_IMAGE 默认使用 `ghcr.io/sagehou/registryflow:latest`。回退�
 | unhealthy | 运行 `docker compose exec registryflow /registryflow -healthcheck`。自定义监听端口时同步设置容器环境变量 HEALTH_ADDR，默认 127.0.0.1:5000。 |
 
 健康检查每 30 秒运行一次，连续失败三次后标记 unhealthy。unless-stopped 不会仅因健康检查失败重启容器。日志轮转上限为 3 个文件，每个 10 MiB。
+
+## 反代后的来源识别
+
+业务端默认使用直连来源，不再默认信任私有网段。使用仓库内的 Compose 时，将 .env 的 TRAEFIK_IP 设为 Traefik 在专用网络上的固定 IP，然后用原文件组合执行 `docker compose up -d`。自定义 Compose 请将业务端的 TRUSTED_PROXY_IP 和管理端的 ADMIN_TRUSTED_PROXY_IP 均设为该 IP。只有对应的直接反代可提供转发地址。未设置时，反代后的用户按同一来源处理。先确认来源识别，再启用[白名单](config.md)。

@@ -105,13 +105,26 @@ func (cfg *AppConfig) validate() error {
 	if d, err := time.ParseDuration(cfg.TokenCache.DefaultTTL); err != nil || d <= 0 {
 		return errors.New("invalid tokenCache.defaultTTL")
 	}
-	for _, list := range [][]string{cfg.Security.WhiteList, cfg.Security.BlackList} {
-		for _, addr := range list {
-			addr = strings.TrimSpace(addr)
-			if _, _, err := net.ParseCIDR(addr); err != nil && net.ParseIP(addr) == nil {
-				return fmt.Errorf("invalid address %q", addr)
+	if cfg.Security.AllowOnly && len(cfg.Security.WhiteList) == 0 {
+		return errors.New("security.allowOnly requires a nonempty whiteList")
+	}
+	names := map[string]bool{}
+	for index, list := range [][]string{cfg.Security.WhiteList, cfg.Security.BlackList} {
+		for _, entry := range list {
+			addr := strings.TrimSpace(entry)
+			if _, _, err := net.ParseCIDR(addr); err == nil || net.ParseIP(addr) != nil {
+				continue
 			}
+			name := strings.ToLower(strings.TrimSuffix(addr, "."))
+			dot := strings.LastIndexByte(name, '.')
+			if index != 0 || dot < 1 || !validHost(name) || strings.Trim(name[dot+1:], "0123456789") == "" {
+				return fmt.Errorf("invalid security address %q", addr)
+			}
+			names[name] = true
 		}
+	}
+	if len(names) > 16 {
+		return errors.New("security.whiteList supports at most 16 DNS names")
 	}
 	if p := cfg.Access.Proxy; p != "" {
 		u, err := url.Parse(p)

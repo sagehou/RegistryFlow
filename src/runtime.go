@@ -126,6 +126,9 @@ func (m *manager) applyLocked(data []byte, source string) error {
 	m.rejected = false
 	m.last = data
 	m.active.Store(next)
+	if prev == nil || prev.limiter != next.limiter {
+		next.limiter.RefreshDNS()
+	}
 	if prev != nil {
 		prev.svc.Close()
 	}
@@ -162,6 +165,8 @@ func (m *manager) monitor(ctx context.Context, hup <-chan os.Signal, interval ti
 	}
 	poll := time.NewTicker(interval)
 	defer poll.Stop()
+	dns := time.NewTicker(time.Minute)
+	defer dns.Stop()
 	cleanup := time.NewTicker(5 * time.Minute)
 	defer cleanup.Stop()
 	delay := time.NewTimer(0)
@@ -203,6 +208,8 @@ func (m *manager) monitor(ctx context.Context, hup <-chan os.Signal, interval ti
 			apply()
 		case <-poll.C:
 			apply()
+		case <-dns.C:
+			m.active.Load().limiter.RefreshDNS()
 		case <-cleanup.C:
 			current := m.active.Load()
 			current.svc.Cleanup()

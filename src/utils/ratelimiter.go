@@ -2,8 +2,8 @@ package utils
 
 import (
 	"container/list"
-	"fmt"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -17,21 +17,20 @@ const (
 	MaxIPCacheSize = 10000
 )
 
-// 可信反代
-var trustedProxyCIDRs = []string{
-	"127.0.0.0/8",
-	"10.0.0.0/8",
-	"172.16.0.0/12",
-	"192.168.0.0/16",
-}
-
-// ConfigureTrustedProxies 可信反代
+// Only a configured direct peer may supply the client IP.
 func ConfigureTrustedProxies(router *gin.Engine) {
-	_ = router.SetTrustedProxies(trustedProxyCIDRs)
+	router.RemoteIPHeaders = []string{"X-Forwarded-For"}
+	var peers []string
+	if ip := net.ParseIP(os.Getenv("TRUSTED_PROXY_IP")); ip != nil {
+		peers = []string{ip.String()}
+	}
+	_ = router.SetTrustedProxies(peers)
 }
 
 // IPRateLimiter IP限流器结构体
 type IPRateLimiter struct {
+	allowOnly        bool
+	dns              ddnsPolicy
 	recent           list.List
 	ips              map[string]*rateLimiterEntry
 	mu               *sync.RWMutex
@@ -55,49 +54,14 @@ func NewLoginLimiter() *IPRateLimiter {
 
 func NewLimiter(cfg *config.AppConfig) *IPRateLimiter {
 
-	whitelist := make([]*net.IPNet, 0, len(cfg.Security.WhiteList))
-	for _, item := range cfg.Security.WhiteList {
-		if item = strings.TrimSpace(item); item != "" {
-			if !strings.Contains(item, "/") {
-				if strings.Contains(item, ":") {
-					item += "/128"
-				} else {
-					item += "/32"
-				}
-			}
-			_, ipnet, err := net.ParseCIDR(item)
-			if err == nil {
-				whitelist = append(whitelist, ipnet)
-			} else {
-				fmt.Printf("警告: 无效的白名单IP格式: %s\n", item)
-			}
-		}
-	}
-
-	blacklist := make([]*net.IPNet, 0, len(cfg.Security.BlackList))
-	for _, item := range cfg.Security.BlackList {
-		if item = strings.TrimSpace(item); item != "" {
-			if !strings.Contains(item, "/") {
-				if strings.Contains(item, ":") {
-					item += "/128"
-				} else {
-					item += "/32"
-				}
-			}
-			_, ipnet, err := net.ParseCIDR(item)
-			if err == nil {
-				blacklist = append(blacklist, ipnet)
-			} else {
-				fmt.Printf("警告: 无效的黑名单IP格式: %s\n", item)
-			}
-		}
-	}
-
+	whitelist, names := parseNetworks(cfg.Security.WhiteList)
+	blacklist, _ := parseNetworks(cfg.Security.BlackList)
 	ratePerSecond := rate.Limit(float64(cfg.RateLimit.RequestLimit) / (cfg.RateLimit.PeriodHours * 3600))
 
 	burstSize := cfg.RateLimit.RequestLimit
 
 	limiter := &IPRateLimiter{
+		allowOnly: cfg.Security.AllowOnly, dns: ddnsPolicy{names: names},
 		ips:              make(map[string]*rateLimiterEntry),
 		mu:               &sync.RWMutex{},
 		r:                ratePerSecond,
@@ -172,10 +136,13 @@ func (i *IPRateLimiter) GetLimiter(ip string) (*rate.Limiter, bool) {
 		return nil, false
 	}
 
-	if isIPInCIDRList(cleanIP, i.whitelist) {
+	if isIPInCIDRList(cleanIP, i.whitelist) || i.dns.matches(cleanIP, time.Now()) {
 		return i.whitelistLimiter, true
 	}
 
+	if i.allowOnly {
+		return nil, false
+	}
 	normalizedIP := normalizeIPForRateLimit(cleanIP)
 
 	now := time.Now()
@@ -201,17 +168,12 @@ func (i *IPRateLimiter) GetLimiter(ip string) (*rate.Limiter, bool) {
 func RateLimitMiddleware(limiter *IPRateLimiter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		path := c.Request.URL.Path
-		if path == "/" || path == "/images" || path == "/search" ||
-			path == "/favicon.ico" ||
-			strings.HasPrefix(path, "/assets/") {
+		if path == "/ready" && net.ParseIP(extractIPFromAddress(c.Request.RemoteAddr)).IsLoopback() {
 			c.Next()
 			return
 		}
-
 		cleanIP := extractIPFromAddress(c.ClientIP())
-
 		ipLimiter, allowed := limiter.GetLimiter(cleanIP)
-
 		if !allowed {
 			c.JSON(403, gin.H{
 				"error": "您已被限制访问",
@@ -220,6 +182,10 @@ func RateLimitMiddleware(limiter *IPRateLimiter) gin.HandlerFunc {
 			return
 		}
 
+		if path == "/" || path == "/images" || path == "/search" || path == "/favicon.ico" || strings.HasPrefix(path, "/assets/") {
+			c.Next()
+			return
+		}
 		if !ipLimiter.Allow() {
 			c.JSON(429, gin.H{
 				"error": "请求频率过快，暂时限制访问",

@@ -42,3 +42,20 @@ The service watches for changes and checks again every ten seconds. Invalid upda
 ## Migration
 
 Files without schema or with schema 1 still accept legacy routes and environment overrides. Move auto hosts to sharedHosts and dedicated hosts to each registry’s hosts. List every required registry and copy overrides into the file. Remove routes and set `schema = 2`. Check config/effective through the admin API and restore any masked proxy value before using the exported file.
+
+## Source allowlist and DDNS
+
+In the console, open 访问策略 → 来源地址. Enter one IP, CIDR or fully qualified hostname per line. Save to view resolved addresses. Replace the example networks and hostname below with your own.
+
+```toml
+[security]
+allowOnly = true
+whiteList = ["home.example.com", "192.0.2.0/24", "2001:db8:1234::/64"]
+blackList = ["192.0.2.10"]
+```
+
+- With the default `allowOnly = false`, allowlisted clients bypass rate limits. Enabling it requires at least one entry and returns 403 to other sources. IP and CIDR deny rules take priority.
+- Use up to 16 distinct hostnames without schemes, ports, paths or wildcards. RegistryFlow resolves A and AAAA records asynchronously on startup and rule changes, then once per minute. New results replace old addresses. Failed lookups grant no access for that name. DNS caching can delay updates.
+- Use a DDNS name you control pointing to your actual egress IP. Devices sharing that address have the same access. DNS records match individual addresses. Use CIDR for an IPv6 prefix.
+- The policy covers the homepage, downloads, registries and proxy APIs. Local container health checks remain available. The admin port uses separate authentication. Restrict its hostname in Traefik.
+- Behind a proxy, configure the [trusted peer](deploy.en.md) before enabling allow-only mode. Do not allowlist the proxy container or its entire Docker subnet.
