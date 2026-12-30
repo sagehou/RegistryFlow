@@ -109,6 +109,9 @@ jobs:
             docker pull "127.0.0.1:5500/$image"
             docker image inspect "127.0.0.1:5500/$image" --format '{{.Id}} {{.RepoDigests}}'
           done
+      - name: Check Go module integrity and static diagnostics
+        working-directory: src
+        run: go mod verify && go vet ./...
       - name: Verify Git clone, fetch and Raw content
         run: |
           base=http://127.0.0.1:5500/https://

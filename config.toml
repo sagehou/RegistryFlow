@@ -40,7 +40,8 @@ requestLimit = 5000
 periodHours = 3.0
 
 [security]
-# IP白名单，支持单个IP或IP段
+allowOnly = false
+# 支持 IP、CIDR 和 DDNS 域名。allowOnly 为 true 时仅允许白名单来源。
 # 白名单中的IP不受限流限制
 whiteList = [
     "127.0.0.1",

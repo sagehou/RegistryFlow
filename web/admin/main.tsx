@@ -135,6 +135,7 @@ function Dashboard({
     const timer = setInterval(async () => {
       try {
         const latest = await (await api("status")).json();
+        setDNS(latest.ddns || {});
         mark(
           latest.revision !== status.revision ||
             !latest.diskMatches ||
@@ -186,6 +187,7 @@ function Dashboard({
     commit(stringify(doc));
   }
   const [menu, toggleMenu] = useState(false);
+  const [dns, setDNS] = useState<Record<string, string[]>>(status.ddns || {});
   const [modules, change] = useState(cfg.modules);
   const [lists, update] = useState({
     security: cfg.security,
@@ -194,6 +196,7 @@ function Dashboard({
   const [instance, reset] = useState(0);
   useEffect(() => {
     change(cfg.modules);
+    setDNS(status.ddns || {});
     update({ security: cfg.security, access: cfg.access });
     write(source);
     view("");
@@ -330,12 +333,26 @@ function Dashboard({
             {(["security", "access"] as const).map((scope) => (
               <section key={scope}>
                 <h3>
-                  {scope === "access" ? "仓库与路径" : "IP 地址"} · 每行一条
+                  {scope === "access" ? "仓库与路径" : "来源地址"} · 每行一条
                 </h3>
+                {scope === "security" && (
+                  <>
+                    <label className="line row">
+                      仅允许白名单访问代理
+                      <input type="checkbox" role="switch" className="right"
+                        checked={!!lists.security.allowOnly}
+                        onChange={e => update({...lists, security:{...lists.security,allowOnly:e.target.checked}})} />
+                    </label>
+                    <p>关闭时白名单仅免限流。黑名单优先，管理后台单独认证。</p>
+                    <small>支持 IPv4、IPv6 和 CIDR。白名单还支持 DDNS 域名，每分钟解析一次，失败时撤销该域名的授权。</small>
+                    {Object.entries(dns).map(([name,ips])=><p key={name}>{name} · {ips.join("、") || "暂无有效地址"}</p>)}
+                  </>
+                )}
                 {(["whiteList", "blackList"] as const).map((k) => (
                   <label key={k}>
                     {k === "whiteList" ? "白名单" : "黑名单"}
                     <textarea
+                      placeholder={scope === "security" && k === "whiteList" ? "192.0.2.0/24\n2001:db8::/64\nhome.example.com" : undefined}
                       value={lists[scope][k]?.join("\n") || ""}
                       onChange={(e) =>
                         update({
@@ -354,7 +371,7 @@ function Dashboard({
             <button
               className="primary"
               onClick={() => {
-                const clean = (v: Config["security"]) => ({
+                const clean = (v: Config["access"]) => ({
                   whiteList: (v.whiteList || [])
                     .map((i) => i.trim())
                     .filter(Boolean),
@@ -363,7 +380,7 @@ function Dashboard({
                     .filter(Boolean),
                 });
                 save({
-                  security: clean(lists.security),
+                  security: { ...clean(lists.security), allowOnly: !!lists.security.allowOnly },
                   access: clean(lists.access),
                 });
               }}

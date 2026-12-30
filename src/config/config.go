@@ -43,6 +43,7 @@ type AppConfig struct {
 	} `toml:"rateLimit"`
 
 	Security struct {
+		AllowOnly bool     `toml:"allowOnly"`
 		WhiteList []string `toml:"whiteList"`
 		BlackList []string `toml:"blackList"`
 	} `toml:"security"`
@@ -89,6 +90,7 @@ func DefaultConfig() *AppConfig {
 			PeriodHours:  3.0,
 		},
 		Security: struct {
+			AllowOnly bool     `toml:"allowOnly"`
 			WhiteList []string `toml:"whiteList"`
 			BlackList []string `toml:"blackList"`
 		}{

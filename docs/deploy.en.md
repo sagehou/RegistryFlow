@@ -93,3 +93,7 @@ REGISTRYFLOW_IMAGE defaults to `ghcr.io/sagehou/registryflow:latest`. To roll ba
 | unhealthy | Run `docker compose exec registryflow /registryflow -healthcheck`. Set the container variable HEALTH_ADDR if the listener differs from 127.0.0.1:5000. |
 
 Health checks run every 30 seconds. Three consecutive failures mark the container unhealthy. The unless-stopped policy does not restart a container solely for failed health checks. Logs rotate across three 10 MiB files.
+
+## Client addresses behind a proxy
+
+The proxy listener uses the direct peer by default. Private networks are no longer trusted automatically. With the supplied Compose files, set TRAEFIK_IP in .env to Traefik’s fixed IP on the dedicated network and run `docker compose up -d` with your existing file combination. For custom deployments set both TRUSTED_PROXY_IP and ADMIN_TRUSTED_PROXY_IP to that IP. Only the matching direct proxy may forward client addresses. Without this setting, clients behind a proxy share one identity. Verify the client address before enabling the [allowlist](config.en.md).

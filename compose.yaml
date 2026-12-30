@@ -10,6 +10,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       CONFIG_PATH: /config.toml
+      TRUSTED_PROXY_IP: "${TRAEFIK_IP:-}"
     volumes:
       - "${REGISTRYFLOW_CONFIG:-./config.toml}:/config.toml:ro"
     ports:

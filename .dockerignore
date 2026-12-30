@@ -9,3 +9,7 @@ test-config
 
 secrets
 history
+.env.*
+**/*.key
+**/*.pem
+**/admin-password
