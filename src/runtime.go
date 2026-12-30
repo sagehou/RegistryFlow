@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log"
@@ -29,13 +30,16 @@ type generation struct {
 	limiter *utils.IPRateLimiter
 	router  http.Handler
 	version uint64
+	etag    string
 }
 
 type manager struct {
-	path   string
-	mu     sync.Mutex // serializes writers only
-	last   []byte
-	active atomic.Pointer[generation]
+	path     string
+	mu       sync.Mutex // serializes writers only
+	last     []byte
+	history  *historyStore
+	rejected bool
+	active   atomic.Pointer[generation]
 }
 
 func newManager(path string) (*manager, error) {
@@ -62,25 +66,45 @@ func (m *manager) reload() error {
 	defer m.mu.Unlock()
 	data, err := os.ReadFile(m.path)
 	if err != nil {
+		m.rejected = true
 		return err
 	}
+	err = m.applyLocked(data, "file")
+	m.rejected = err != nil
+	return err
+}
+
+// Both external reloads and API edits pass through this validator.
+func (m *manager) validate(data []byte) (*config.AppConfig, error) {
+	cfg, err := config.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	if len(cfg.Routes) == 0 {
+		return nil, errors.New("at least one shared or dedicated host is required")
+	}
+	if prev := m.active.Load(); prev != nil {
+		old := prev.cfg.Server
+		if old.Host != cfg.Server.Host || old.Port != cfg.Server.Port || old.EnableH2C != cfg.Server.EnableH2C {
+			return nil, errRestart
+		}
+	}
+	return cfg, nil
+}
+
+// applyLocked prepares everything before writing the file or publishing the new router.
+// Callers serialize with reloads under m.mu. Public traffic never takes this lock.
+func (m *manager) applyLocked(data []byte, source string) error {
 	prev := m.active.Load()
 	if prev != nil && bytes.Equal(data, m.last) {
 		return nil
 	}
-	cfg, err := config.Parse(data)
+	cfg, err := m.validate(data)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", errInvalid, err)
 	}
-	if len(cfg.Routes) == 0 {
-		return errors.New("at least one shared or dedicated host is required")
-	}
-	next := &generation{cfg: cfg, version: 1}
+	next := &generation{cfg: cfg, version: 1, etag: `"` + rand.Text() + `"`}
 	if prev != nil {
-		old := prev.cfg.Server
-		if old.Host != cfg.Server.Host || old.Port != cfg.Server.Port || old.EnableH2C != cfg.Server.EnableH2C {
-			return errors.New("host, port or H2C changed: restart required; entire update rejected")
-		}
 		if cfg.RateLimit == prev.cfg.RateLimit && reflect.DeepEqual(cfg.Security, prev.cfg.Security) {
 			next.limiter = prev.limiter
 		}
@@ -91,6 +115,13 @@ func (m *manager) reload() error {
 	}
 	next.svc = handlers.NewService(cfg)
 	next.router = buildRouter(cfg, next.svc, next.limiter)
+	if prev != nil && m.history != nil {
+		if err := m.persist(data, source); err != nil {
+			next.svc.Close()
+			return err
+		}
+	}
+	m.rejected = false
 	m.last = data
 	m.active.Store(next)
 	if prev != nil {

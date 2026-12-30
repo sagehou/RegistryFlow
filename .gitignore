@@ -6,3 +6,6 @@ web/*.tsbuildinfo
 
 runtime-config/
 test-config/
+
+secrets/
+history/

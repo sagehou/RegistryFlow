@@ -102,6 +102,12 @@ func buildRouter(cfg *config.AppConfig, svc *handlers.Service, limiter *utils.IP
 		})
 	}))
 
+	// Reserve the admin namespace, including when the GitHub catch-all is enabled.
+	router.Use(func(c *gin.Context) {
+		if c.Request.URL.Path == "/api/v1" || strings.HasPrefix(c.Request.URL.Path, "/api/v1/") {
+			c.AbortWithStatus(http.StatusNotFound)
+		}
+	})
 	router.Use(hostGate(cfg))
 	router.Use(utils.RateLimitMiddleware(limiter))
 	initHealthRoutes(router)
@@ -146,6 +152,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if err := startAdmin(manager); err != nil {
+		log.Fatal(err)
+	}
 	cfg := manager.active.Load().cfg
 	go manager.watch()
 	var router http.Handler = manager
@@ -179,7 +188,7 @@ func main() {
 	}
 
 	if err := server.ListenAndServe(); err != nil {
-		fmt.Printf("启动服务失败: %v\n", err)
+		log.Fatal(err)
 	}
 }
 
