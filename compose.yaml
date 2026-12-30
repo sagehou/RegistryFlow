@@ -1,6 +1,6 @@
 services:
   registryflow:
-    build: .
+    image: "${REGISTRYFLOW_IMAGE:-ghcr.io/sagehou/registryflow:latest}"
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]

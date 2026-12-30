@@ -6,16 +6,23 @@
 
 基于 [sky22333/hubproxy](https://github.com/sky22333/hubproxy/tree/77ece220eed26a2be12b03cf5f46173156ac55fb) 开发，保留 MIT 许可、原始版权和 Go 模块名称。新增独立域名路由、模块开关和端到端测试。
 
+## 预编译镜像
+
+[ghcr.io/sagehou/registryflow](https://github.com/users/sagehou/packages/container/package/registryflow) 提供 Linux AMD64 和 ARM64。部署只需 compose.yaml 和 config.toml。默认使用 latest，更新时执行 `docker compose pull && docker compose up -d`。可在 .env 中设置 REGISTRYFLOW_IMAGE 为带完整 sha-提交号的镜像引用或固定摘要。
+
+main 推送后，Actions 先运行源码测试和代理拉取测试，再发布 sha-<完整提交号> 候选镜像。两种原生架构均通过 Compose 拉取、启动与版本检查后才将 latest 指向该摘要。PR 只测试，不发布。
+
 ## 本机启动
 
 ```sh
 git clone https://github.com/sagehou/RegistryFlow.git
 cd RegistryFlow
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 curl -fsS http://127.0.0.1:5500/ready
 ```
 
-打开 http://127.0.0.1:5500/ 。默认仅绑定本机，首次构建需要访问 Docker Hub、npm 和 Go 模块源。可将 .env.example 复制为 .env 修改宿主机端口。
+打开 http://127.0.0.1:5500/ 。默认仅绑定本机，Compose 直接拉取 GHCR 预编译镜像，自动选择 Linux AMD64 或 ARM64。可将 .env.example 复制为 .env 修改宿主机端口。
 
 ```sh
 docker pull 127.0.0.1:5500/library/hello-world:latest
@@ -50,7 +57,7 @@ curl -fL http://127.0.0.1:5500/https://raw.githubusercontent.com/octocat/Hello-W
 将 config.toml 和 compose.traefik.yaml 的 example.com 域名同步替换为自己的域名，确保外部网络、DNS、websecure 入口和证书可用。默认服务允许匿名使用，请先配置来源限制与带宽策略。GitHub 完整 URL 模式需保留路径双斜杠，也可使用 /github.com/OWNER/REPO.git。不要向公共代理提交凭据。脚本中的下载地址可能被改写，运行前检查内容。
 
 ```sh
-docker compose -f compose.yaml -f compose.traefik.yaml up -d --build
+docker compose -f compose.yaml -f compose.traefik.yaml up -d --pull always
 docker pull reg-ghcr.example.com/oras-project/oras:latest
 docker compose -f compose.yaml -f compose.traefik.yaml down
 ```
@@ -63,4 +70,4 @@ docker compose -f compose.yaml -f compose.traefik.yaml down
 ./registryflow
 ```
 
-使用 Node.js 24、Go 1.26。先构建前端生成 src/dist。Actions 还会构建容器并拉取真实镜像。packaging 目录提供 nFPM 模板，暂未发布预编译包。
+使用 Node.js 24、Go 1.26。先构建前端生成 src/dist。Actions 还会构建容器并拉取真实镜像。packaging 目录提供 nFPM 模板，未发布系统安装包。
