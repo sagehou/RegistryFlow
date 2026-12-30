@@ -793,3 +793,29 @@ body:has(.shade) {
     margin-bottom: -22px;
   }
 }
+.client {
+  min-width: 0;
+  border-top: var(--edge);
+  padding-top: 16px;
+}
+.client pre {
+  min-height: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 8px;
+  user-select: all;
+}
+.client button,
+.client p {
+  font-size: 13px;
+}
+.client select {
+  background: var(--bg);
+  color: inherit;
+  padding: 8px;
+  border: var(--edge);
+  border-radius: 8px;
+  width: 100%;
+}

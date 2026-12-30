@@ -11,7 +11,7 @@ const output = ref('')
 const error = ref('')
 const copied = ref(false)
 
-const host = computed(() => window.location.host)
+import RegistryGuide from '@/components/RegistryGuide.vue'
 
 import { modules } from '@/modules'
 const features = computed(() => ([
@@ -20,27 +20,6 @@ const features = computed(() => ([
   { icon: Container, label: 'Docker 镜像', active: modules.registry },
   { icon: Sparkles, label: 'Hugging Face', active: modules.huggingface },
 ] as const).filter(feature => feature.active))
-
-const dockerExamples = computed(() => [
-  {
-    id: 'official',
-    label: '官方镜像',
-    original: 'docker pull nginx',
-    accelerated: `docker pull ${host.value}/nginx`,
-  },
-  {
-    id: 'user',
-    label: '用户镜像',
-    original: 'docker pull user/app:tag',
-    accelerated: `docker pull ${host.value}/user/app:tag`,
-  },
-  {
-    id: 'ghcr',
-    label: 'GHCR',
-    original: 'docker pull ghcr.io/org/app',
-    accelerated: `docker pull ${host.value}/${modules.target === 'auto' ? 'ghcr.io/' : ''}org/app`,
-  },
-].filter(item => modules.registries[item.id === 'ghcr' ? 'ghcr.io' : 'docker.io']))
 
 const allowedHosts = [
   'github.com/',
@@ -140,41 +119,6 @@ function onOpen() {
       </Transition>
     </section>
 
-    <section v-if="dockerExamples.length" class="space-y-6 pt-12">
-      <div class="space-y-1 text-center">
-        <h2 class="text-sm font-semibold tracking-[0.16em] text-muted-foreground uppercase">
-          Docker 镜像加速
-        </h2>
-        <p class="text-muted-foreground">
-          在镜像名前加上本站域名，一行命令即可加速拉取
-        </p>
-      </div>
-
-      <div class="terminal-block">
-        <div class="terminal-header">
-          <span class="terminal-dot" />
-          <span class="terminal-dot" />
-          <span class="terminal-dot" />
-          <span class="ml-2 text-xs text-muted-foreground">shell</span>
-        </div>
-        <div class="terminal-body">
-          <div
-            v-for="item in dockerExamples"
-            :key="item.id"
-            class="terminal-example"
-          >
-            <span class="example-tag">{{ item.label }}</span>
-            <p class="font-mono leading-relaxed">
-              <span class="text-muted-foreground">$ </span>
-              <span class="text-muted-foreground/70 line-through decoration-muted-foreground/40">{{ item.original }}</span>
-            </p>
-            <p class="font-mono leading-relaxed">
-              <span class="text-muted-foreground">$ </span>
-              <span class="text-primary">{{ item.accelerated }}</span>
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
+    <RegistryGuide />
   </div>
 </template>

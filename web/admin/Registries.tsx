@@ -7,8 +7,8 @@ import { getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import { DndContext, closestCenter } from "@dnd-kit/core";
 import { SortableContext, arrayMove, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Box, Copy, ChevronRight, Globe, X } from "lucide-react";
-import { toast } from "sonner";
+import { GripVertical, Box, ChevronRight, Globe, X } from "lucide-react";
+import { ClientGuide } from "./ClientGuide";
 import { siGithub, siDocker, siKubernetes } from "simple-icons";
 import type { Config, Registry } from "./api";
 const names: Record<string, string> = {
@@ -262,27 +262,17 @@ export function Registries({
                 />
               </label>
             </fieldset>
-            {!shared && (
-              <>
-                <h3>拉取示例</h3>
-                {[
-                  ...cfg.sharedHosts.map((h) => h + "/" + id),
-                  ...hosts.filter(Boolean),
-                ].map((h) => (
-                  <button
-                    key={h}
-                    onClick={() =>
-                      navigator.clipboard
-                        .writeText(h + "/org/app")
-                        .then(() => toast.success("已复制"))
-                        .catch(() => toast.error("请手动复制"))
-                    }
-                  >
-                    {h}/org/app <Copy size={14} />
-                  </button>
-                ))}
-              </>
-            )}
+            {!shared &&
+              (cfg.modules.registry && cfg.registries[id]?.enabled ? (
+                <ClientGuide
+                  key={id}
+                  id={id}
+                  shared={cfg.sharedHosts || []}
+                  dedicated={cfg.registries[id]?.hosts || []}
+                />
+              ) : (
+                <p>启用镜像代理和此仓库并保存后，可查看客户端配置。</p>
+              ))}
             <footer>
               <button onClick={() => set(undefined)}>取消</button>
               <button
