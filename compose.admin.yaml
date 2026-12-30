@@ -4,6 +4,7 @@ services:
     environment:
       ADMIN_MODE: ${ADMIN_MODE:-managed}
       ADMIN_ADDR: "0.0.0.0:5001"
+      ADMIN_SECURE_COOKIE: ${ADMIN_SECURE_COOKIE:-false}
       ADMIN_PASSWORD_FILE: /run/secrets/admin-password
     volumes:
       - type: bind

@@ -92,6 +92,7 @@ func registerFrontendRoutes(router *gin.Engine, cfg *config.AppConfig) {
 
 func buildRouter(cfg *config.AppConfig, svc *handlers.Service, limiter *utils.IPRateLimiter) *gin.Engine {
 	router := gin.Default()
+	router.Use(measure)
 	utils.ConfigureTrustedProxies(router)
 
 	router.Use(gin.CustomRecovery(func(c *gin.Context, recovered interface{}) {
