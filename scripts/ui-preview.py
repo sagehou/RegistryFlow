@@ -162,8 +162,14 @@ try:
     admin.goto("http://127.0.0.1:5501/")
     admin.wait_for(".stat-grid")
     end = time.time() + 3
-    admin.click(admin.find(".topbar button[aria-label='切换主题']"))
+    admin.script("document.querySelector('.topbar button[aria-label=\"切换主题\"]')?.click()")
     time.sleep(0.8)
+    theme_val = admin.script("return document.documentElement.dataset.theme")
+    print("admin theme after toggle:", theme_val)
+    if theme_val != "dark":
+        admin.script("localStorage.setItem('theme', 'dark'); location.reload()")
+        admin.wait_for(".stat-grid")
+        time.sleep(0.6)
     time.sleep(0.6)
     admin.shot("admin-overview-dark")
 
