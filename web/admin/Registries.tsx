@@ -48,10 +48,10 @@ function SortableRow({ id, reg, compact, enabled, onOpen }: { id: string; reg: R
           </div>
         </div>
       </td>
-      <td className="font-mono muted text-xs">{reg.upstream}</td>
+      <td className="font-mono muted text-xs upstream-col">{reg.upstream}</td>
       <td className="font-mono muted text-xs hosts-col">{reg.hosts?.length ? reg.hosts.join(", ") : "—"}</td>
-      <td><span className={`pill ${active ? "on" : ""}`}><span className="dot" />{active ? "运行中" : "已停用"}</span></td>
-      <td className="muted" style={{ textAlign: "right" }}><ChevronRight size={14} className="inline" /></td>
+      <td className="status-col"><span className={`pill ${active ? "on" : ""}`}><span className="dot" />{active ? "运行中" : "已停用"}</span></td>
+      <td className="muted chevron-col"><ChevronRight size={14} className="inline" /></td>
     </tr>
   );
 }
@@ -123,9 +123,9 @@ export function Registries({ cfg, compact, save, locked, open }: { cfg: Config; 
                   仓库 <ArrowUpDown size={11} />
                 </button>
               </th>
-              <th scope="col">上游</th>
+              <th scope="col" className="upstream-col">上游</th>
               <th scope="col" className="hosts-col">业务域名</th>
-              <th scope="col">状态</th>
+              <th scope="col" className="status-col">状态</th>
               <th scope="col"><span className="visually-hidden">操作</span></th>
             </tr>
           </thead>

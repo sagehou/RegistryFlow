@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Activity,
+  Box,
+  GitBranch,
+  Github,
+  Sparkles,
+  Download,
   AlertTriangle,
   ArrowRight,
   Eye,
@@ -292,12 +297,12 @@ function Dashboard({ state, refresh }: { state: State; refresh: () => Promise<vo
   }
 
   const moduleLabels: Record<string, { label: string; icon: typeof Layers }> = {
-    registry: { label: "镜像代理", icon: Layers },
-    github: { label: "GitHub 文件", icon: FileCode2 },
-    git: { label: "Git 拉取", icon: FileCode2 },
+    registry: { label: "镜像代理", icon: Box },
+    github: { label: "GitHub 文件", icon: Github },
+    git: { label: "Git 拉取", icon: GitBranch },
     search: { label: "镜像搜索", icon: Search },
-    huggingface: { label: "Hugging Face", icon: SlidersHorizontal },
-    offline: { label: "离线下载", icon: FileCode2 },
+    huggingface: { label: "Hugging Face", icon: Sparkles },
+    offline: { label: "离线下载", icon: Download },
   };
 
   const navList = (
@@ -340,7 +345,7 @@ function Dashboard({ state, refresh }: { state: State; refresh: () => Promise<vo
         <header className="topbar">
           <div className="topbar-title">
             <button type="button" className="icon-btn mobile-menu-btn" aria-label="打开导航" onClick={() => setMobileOpen(true)}><Menu size={17} /></button>
-            <span>{pageItems[page]!.name}</span>
+            <span className="mobile-only-title">{pageItems[page]!.name}</span>
           </div>
           <div className="topbar-actions">
             <button type="button" className="cmd-btn" aria-label="搜索页面 (Ctrl+K)" onClick={() => setCmdOpen(true)}>

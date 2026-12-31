@@ -122,6 +122,7 @@ code, kbd, pre { font-family: var(--font-mono); }
 
 .hero-title { margin: 16px 0 10px; font-family: var(--font-display); font-size: clamp(2.5rem, 5.5vw, 3.8rem); line-height: 1.04; font-weight: 600; letter-spacing: -0.05em; }
 .hero-title span { color: var(--accent); }
+.hero-title { margin-top: 0; }
 
 .surface-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-card); overflow: hidden; }
 .card-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 24px; border-bottom: 1px solid var(--line); }
@@ -265,3 +266,6 @@ code, kbd, pre { font-family: var(--font-mono); }
   .page-narrow { padding-top: 32px; }
   .form-body { padding: 20px; }
 }
+
+.tags-pane { max-height: 740px; overflow-y: auto; display: flex; flex-direction: column; }
+.tags-pane .field-box { flex-shrink: 0; }

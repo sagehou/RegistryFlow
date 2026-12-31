@@ -161,8 +161,10 @@ try:
     admin.script("localStorage.setItem('theme', 'dark')")
     admin.goto("http://127.0.0.1:5501/")
     admin.wait_for(".stat-grid")
-    admin.click(admin.find(".topbar button[aria-label='切换主题']")) if admin.find_all(".topbar button[aria-label='切换主题']") else None
-    time.sleep(0.4)
+    end = time.time() + 3
+    admin.click(admin.find(".topbar button[aria-label='切换主题']"))
+    time.sleep(0.8)
+    time.sleep(0.6)
     admin.shot("admin-overview-dark")
 
     madmin = Browser(390, 844)

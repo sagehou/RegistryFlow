@@ -163,8 +163,20 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 0.65; 
 .reg-sub { display: block; font-family: "JetBrains Mono Variable", monospace; font-size: 10.5px; color: var(--muted); font-weight: 400; margin-top: 1px; }
 .th-sort { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; color: inherit; font: inherit; padding: 2px 0; }
 
+.status-col { width: 96px; text-align: left; }
+.chevron-col { width: 40px; text-align: right !important; }
+.mobile-only-title { display: none; }
+.client-code-head .code-copy-btn { background: rgba(255,255,255,0.12) !important; color: #e3ece5 !important; border: 1px solid rgba(255,255,255,0.12) !important; }
+
+@media (max-width: 860px) {
+  .mobile-only-title { display: inline; }
+}
 @container (max-width: 620px) {
   .hosts-col { display: none !important; }
+}
+@media (max-width: 560px) {
+  .upstream-col { display: none !important; }
+  .status-col { width: 84px; }
 }
 
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }

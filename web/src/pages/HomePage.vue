@@ -36,10 +36,9 @@ async function onCopy() {
 <template>
   <div>
     <section class="hero-section">
-      <span class="status-badge"><span class="status-badge-dot" />服务运行中</span>
       <h1 class="hero-title">Registry<span>Flow</span></h1>
 
-      <div v-if="modules.github || modules.git || modules.huggingface" class="surface-card link-panel mt-7">
+      <div v-if="modules.github || modules.git || modules.huggingface" class="surface-card link-panel" style="margin-top: 28px">
         <form class="link-input-row" @submit.prevent="formatLink">
           <div class="link-input-shell">
             <Link2 class="size-4" />
