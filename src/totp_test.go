@@ -175,8 +175,8 @@ func TestAdminTOTPEnrollAndTwoFactorLogin(t *testing.T) {
 	h.ServeHTTP(w, r)
 	requireCode(t, w, http.StatusUnauthorized)
 
-	// Pick a code not yet marked used (advance one step if current code equals activation code)
-	code := formatCode(totpAt(key, time.Now().Add(totpPeriod*time.Second)))
+	// Choose the code for the current step (activation does not consume a step).
+	code := formatCode(totpAt(key, time.Now()))
 	// Wrong OTP is rejected and grant survives a single mistake
 	wrongOTP := formatCode((hotpCode(key, uint64(time.Now().Unix()/totpPeriod)) + 1) % 1000000)
 	w = loginPOST(h, url.Values{"username": []string{"admin"}, "password": []string{testPassword}, "otp": []string{wrongOTP}}, pre)

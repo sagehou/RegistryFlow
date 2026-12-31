@@ -278,15 +278,14 @@ func adminHandlerWithTOTP(m *manager, password string) (http.Handler, error) {
 				code := strings.TrimSpace(r.PostForm.Get("otp"))
 				if code == "" {
 					token := preAuth.issue()
-					clearSessionCookie(w, r, "rf_preauth", "/api/v1/login")
-					preC := baseCookie
+					if preErr == nil {
+						preAuth.revoke(preCookie.Value)
+					}
+					preC := sessionCookie(r)
 					preC.Name = "rf_preauth"
 					preC.Path = "/api/v1/login"
 					preC.Value = token
 					preC.MaxAge = int(preAuthTTL / time.Second)
-					if preErr == nil {
-						preAuth.revoke(preCookie.Value)
-					}
 					http.SetCookie(w, &preC)
 					if strings.Contains(r.Header.Get("Accept"), "text/html") {
 						http.Redirect(w, r, "/?otp=required", http.StatusSeeOther)
