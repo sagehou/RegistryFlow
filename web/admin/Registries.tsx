@@ -114,7 +114,7 @@ export function Registries({ cfg, compact, save, locked, open }: { cfg: Config; 
         )}
       </div>
 
-      <div className="table-scroll" tabIndex={0} role="region" aria-label="镜像仓库列表">
+      <div className={`table-scroll ${compact ? "compact-table-scroll" : ""}`} tabIndex={0} role="region" aria-label="镜像仓库列表">
         <table className="clean-table">
           <thead>
             <tr>

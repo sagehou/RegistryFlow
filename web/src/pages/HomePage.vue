@@ -49,7 +49,7 @@ async function onCopy() {
               spellcheck="false"
               autocorrect="off"
               autocapitalize="off"
-              placeholder="粘贴 GitHub / Hugging Face 链接或仓库地址…"
+              placeholder="粘贴链接或 GitHub 仓库地址…"
               aria-label="原始资源链接"
             >
           </div>

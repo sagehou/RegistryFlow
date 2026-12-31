@@ -113,6 +113,23 @@ try:
     pub.goto("http://127.0.0.1:5500/images")
     pub.wait_for(".page-heading")
     pub.shot("public-images")
+    pub.goto("http://127.0.0.1:5500/search")
+    pub.wait_for(".link-input-row input")
+    pub.type(pub.find(".link-input-row input"), "nginx")
+    pub.click(pub.find(".link-input-row .btn-primary"))
+    try:
+        end = time.time() + 20
+        while time.time() < end:
+            if pub.find_all(".repo-row-btn"):
+                break
+            time.sleep(0.5)
+        items = pub.find_all(".repo-row-btn")
+        if items:
+            pub.click(items[0])
+            time.sleep(4)
+            pub.shot("public-search")
+    except Exception as e:
+        print("search preview skipped:", e)
     pub.close()
 
     mob = Browser(390, 844)

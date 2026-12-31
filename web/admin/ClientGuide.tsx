@@ -99,8 +99,8 @@ export function ClientGuide({
 
           {!config.tls && <p className="pill warn">远程客户端建议使用 HTTPS。</p>}
           {tool.blocks.map((b) => (
-            <div key={b.title} className="code-block">
-              <div className="code-block-head">
+            <div key={b.title} className="client-code">
+              <div className="client-code-head">
                 <span>{b.title}</span>
                 <button
                   type="button"
@@ -120,7 +120,7 @@ export function ClientGuide({
                   {copied === b.code ? "已复制" : "复制"}
                 </button>
               </div>
-              <pre className="!p-3"><code>{b.code}</code></pre>
+              <pre><code>{b.code}</code></pre>
             </div>
           ))}
 

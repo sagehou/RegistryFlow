@@ -23,6 +23,8 @@ jobs:
         with:
           go-version-file: src/go.mod
       - run: cd src && CGO_ENABLED=0 go build -o /tmp/registryflow .
+      - name: Install CJK fonts on runner
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
       - name: Boot isolated backend and capture UI screenshots
         run: |
           mkdir -p "$RUNNER_TEMP/rf-runtime"
