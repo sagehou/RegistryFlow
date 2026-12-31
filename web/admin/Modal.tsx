@@ -6,23 +6,13 @@ type ModalProps = {
   open: boolean;
   onClose: () => void;
   title: string;
-  description?: string;
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
   dismissable?: boolean;
 };
 
-export function Modal({
-  open,
-  onClose,
-  title,
-  description,
-  children,
-  footer,
-  wide = false,
-  dismissable = true,
-}: ModalProps) {
+export function Modal({ open, onClose, title, children, footer, wide = false, dismissable = true }: ModalProps) {
   const [mounted, setMounted] = useState(open);
   const [closing, setClosing] = useState(false);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -30,7 +20,6 @@ export function Modal({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const titleId = useId();
-  const descId = useId();
 
   useEffect(() => {
     if (open) {
@@ -41,20 +30,15 @@ export function Modal({
     if (!mounted) return;
     setClosing(true);
     const timer = window.setTimeout(() => {
-      const dialog = dialogRef.current;
-      if (dialog?.open) dialog.close();
+      if (dialogRef.current?.open) dialogRef.current.close();
       setMounted(false);
       setClosing(false);
-    }, 160);
+    }, 140);
     return () => window.clearTimeout(timer);
   }, [open, mounted]);
 
   useEffect(() => {
-    if (!mounted) return;
-    const dialog = dialogRef.current;
-    if (dialog && !dialog.open) {
-      dialog.showModal();
-    }
+    if (mounted && dialogRef.current && !dialogRef.current.open) dialogRef.current.showModal();
   }, [mounted]);
 
   useEffect(() => {
@@ -70,24 +54,20 @@ export function Modal({
 
   if (!mounted) return null;
 
-  const isOutside = (e: PointerEvent) => {
+  const outside = (e: PointerEvent) => {
     const r = dialogRef.current?.getBoundingClientRect();
-    if (!r) return false;
-    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    return !!r && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
   };
 
   return createPortal(
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      aria-describedby={description ? descId : undefined}
       className={`rf-dialog ${wide ? "rf-dialog-wide" : ""} ${closing ? "is-closing" : ""}`}
       {...({ closedby: dismissable ? "any" : "closerequest" } as Record<string, string>)}
-      onPointerDown={(e) => {
-        if (dismissable) pressedOutside.current = isOutside(e.nativeEvent);
-      }}
+      onPointerDown={(e) => { if (dismissable) pressedOutside.current = outside(e.nativeEvent); }}
       onPointerUp={(e) => {
-        if (dismissable && pressedOutside.current && isOutside(e.nativeEvent)) {
+        if (dismissable && pressedOutside.current && outside(e.nativeEvent)) {
           pressedOutside.current = false;
           onClose();
         }
@@ -95,13 +75,10 @@ export function Modal({
     >
       <div className="dialog-card">
         <header className="dialog-header">
-          <div className="dialog-title-block">
-            <h2 id={titleId}>{title}</h2>
-            {description && <p id={descId}>{description}</p>}
-          </div>
+          <h2 id={titleId}>{title}</h2>
           {dismissable && (
-            <button type="button" className="icon-btn" aria-label="关闭对话框" onClick={onClose}>
-              <X size={18} />
+            <button type="button" className="icon-btn" aria-label="关闭" onClick={onClose}>
+              <X size={17} />
             </button>
           )}
         </header>
@@ -113,54 +90,41 @@ export function Modal({
   );
 }
 
-type ConfirmProps = {
-  open: boolean;
-  title: string;
-  description: string;
-  detail?: string;
-  confirmLabel?: string;
-  cancelLabel?: string;
-  danger?: boolean;
-  busy?: boolean;
-  onConfirm: () => void;
-  onClose: () => void;
-};
-
 export function ConfirmDialog({
   open,
   title,
-  description,
-  detail,
+  children,
   confirmLabel = "确认",
-  cancelLabel = "取消",
   danger = false,
   busy = false,
   onConfirm,
   onClose,
-}: ConfirmProps) {
+}: {
+  open: boolean;
+  title: string;
+  children?: ReactNode;
+  confirmLabel?: string;
+  danger?: boolean;
+  busy?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
   return (
     <Modal
       open={open}
       onClose={() => !busy && onClose()}
       title={title}
-      description={description}
       dismissable={!busy}
       footer={
         <>
-          <button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose} autoFocus>
-            {cancelLabel}
-          </button>
-          <button type="button" className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={busy} onClick={onConfirm}>
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>取消</button>
+          <button type="button" className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={busy} onClick={onConfirm} autoFocus>
             {busy ? "处理中…" : confirmLabel}
           </button>
         </>
       }
     >
-      {detail && (
-        <div className={`callout ${danger ? "callout-warning" : "callout-info"}`}>
-          <p>{detail}</p>
-        </div>
-      )}
+      {children}
     </Modal>
   );
 }

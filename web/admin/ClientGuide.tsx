@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { Check, Copy, Terminal } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { guide, sample } from "../shared/clients";
 
@@ -47,7 +47,7 @@ export function ClientGuide({
   if (!hosts.length) {
     return (
       <section className="client-guide">
-        <h3>客户端配置</h3>
+
         <p className="muted-text">请先配置共享入口或此仓库的独立业务域名。</p>
       </section>
     );
@@ -55,9 +55,9 @@ export function ClientGuide({
 
   return (
     <section className="client-guide" aria-labelledby={`${listId}-title`}>
-      <h3 id={`${listId}-title`}><Terminal size={15} /> 客户端配置预览</h3>
+
       <div className="field">
-        <label htmlFor={`${listId}-endpoint`}>业务访问地址</label>
+        <label htmlFor={`${listId}-endpoint`}>访问地址</label>
         <input
           id={`${listId}-endpoint`}
           list={listId}
@@ -96,7 +96,7 @@ export function ClientGuide({
               ))}
             </select>
           </div>
-          <p className="muted-text small-text">{tool.note}</p>
+
           {!config.tls && <p className="callout callout-warning small-text">远程客户端建议使用 HTTPS。</p>}
           {tool.blocks.map((b) => (
             <div key={b.title} className="code-box">
@@ -122,7 +122,7 @@ export function ClientGuide({
               <pre tabIndex={0}>{b.code}</pre>
             </div>
           ))}
-          {tool.after && <p className="muted-text small-text">{tool.after}</p>}
+
         </>
       )}
     </section>
