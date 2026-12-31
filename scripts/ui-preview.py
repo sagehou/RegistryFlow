@@ -23,6 +23,7 @@ def make_driver(w=1440, h=1000, dark=False):
     opts.add_argument(f"--window-size={w},{h}")
         opts.add_argument("--lang=zh-CN")
     return webdriver.Chrome(options=opts)
+    return webdriver.Chrome(options=opts)
 
 def shot(driver, name):
     driver.execute_script("return document.fonts.ready")
