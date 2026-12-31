@@ -8,6 +8,7 @@ const props = defineProps<{
   class?: HTMLAttributes['class']
   type?: string
   id?: string
+  name?: string
   placeholder?: string
   disabled?: boolean
 }>()
@@ -18,10 +19,14 @@ const props = defineProps<{
     :id="id"
     v-model="model"
     :type="type || 'text'"
+    :name="name"
     :placeholder="placeholder"
     :disabled="disabled"
+    autocorrect="off"
+    autocapitalize="off"
+    spellcheck="false"
     :class="cn(
-      'h-11 w-full rounded-lg border border-input bg-transparent px-3.5 text-base outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50',
+      'h-11 w-full min-w-0 rounded-[10px] border border-input bg-[var(--surface-raised)] px-3.5 text-sm text-foreground outline-none transition-[border-color,box-shadow] duration-200 placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-primary/15 disabled:opacity-50',
       props.class,
     )"
   >

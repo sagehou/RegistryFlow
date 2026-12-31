@@ -59,7 +59,11 @@ func startAdmin(m *manager) error {
 	if err != nil {
 		return err
 	}
-	server := &http.Server{Handler: adminHandler(m, password), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16384}
+	handler, err := adminHandlerWithTOTP(m, password)
+	if err != nil {
+		return err
+	}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16384}
 	log.Printf("admin API %s on %s", mode, listener.Addr())
 	go func() {
 		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -81,6 +85,21 @@ func problem(w http.ResponseWriter, status int, code string) {
 
 // No administrator routes or credentials are registered with the public Gin engine.
 func adminHandler(m *manager, password string) http.Handler {
+	handler, err := adminHandlerWithTOTP(m, password)
+	if err != nil {
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			problem(w, http.StatusServiceUnavailable, "totp_unavailable")
+		})
+	}
+	return handler
+}
+
+func adminHandlerWithTOTP(m *manager, password string) (http.Handler, error) {
+	totp, err := newTOTPStore(m)
+	if err != nil {
+		return nil, err
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/status", m.status)
 	mux.HandleFunc("GET /api/v1/config", m.document)
@@ -91,19 +110,137 @@ func adminHandler(m *manager, password string) http.Handler {
 	mux.HandleFunc("GET /api/v1/history/{id}", m.document)
 	mux.HandleFunc("POST /api/v1/history/{id}/rollback", m.change)
 	mux.HandleFunc("GET /api/v1/metrics", metrics)
+	mux.HandleFunc("GET /api/v1/totp", func(w http.ResponseWriter, r *http.Request) {
+		respond(w, http.StatusOK, map[string]bool{"enabled": totp.isEnabled()})
+	})
+
 	expected := sha256.Sum256([]byte(password))
 	failures := utils.NewLoginLimiter()
 	global := rate.NewLimiter(10, 100)
 	trusted, _ := netip.ParseAddr(os.Getenv("ADMIN_TRUSTED_PROXY_IP"))
 	var mu sync.Mutex
 	sessions := map[string]time.Time{}
+	pending := map[string]pendingTOTPEnrollment{}
+	preAuth := newPreAuthStore()
+
 	files, _ := fs.Sub(staticFiles, "dist/admin")
 	ui := http.FileServerFS(files)
 	protection := http.NewCrossOriginProtection()
+
+	allowAttempt := func(r *http.Request) bool {
+		bucket, _ := failures.GetLimiter(loginIP(r, trusted))
+		return bucket.Allow() && global.Allow()
+	}
+
+	issueSession := func(w http.ResponseWriter, r *http.Request, now time.Time, old *http.Cookie) (bool, *http.Cookie) {
+		cookie := sessionCookie(r)
+		cookie.Value = rand.Text()
+		mu.Lock()
+		defer mu.Unlock()
+		for id, end := range sessions {
+			if !now.Before(end) {
+				delete(sessions, id)
+			}
+		}
+		if old != nil {
+			delete(sessions, old.Value)
+		}
+		if len(sessions) >= 128 {
+			return false, nil
+		}
+		sessions[cookie.Value] = now.Add(8 * time.Hour)
+		return true, &cookie
+	}
+
+	handleTOTPAdmin := func(w http.ResponseWriter, r *http.Request, sessionID string) {
+		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		if r.ParseForm() != nil {
+			problem(w, http.StatusBadRequest, "invalid_form")
+			return
+		}
+		switch r.URL.Path {
+		case "/api/v1/totp/enroll":
+			if r.Method != http.MethodPost {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			if totp.isEnabled() {
+				problem(w, http.StatusConflict, "totp_already_enabled")
+				return
+			}
+			secret, uri, err := totp.beginEnrollment()
+			if err != nil {
+				problem(w, http.StatusInternalServerError, "write_failed")
+				return
+			}
+			mu.Lock()
+			now := time.Now()
+			for id, p := range pending {
+				if !now.Before(p.expires) || id == sessionID {
+					delete(pending, id)
+				}
+			}
+			pending[sessionID] = pendingTOTPEnrollment{secret: secret, expires: now.Add(10 * time.Minute)}
+			mu.Unlock()
+			respond(w, http.StatusOK, map[string]string{"secret": secret, "uri": uri})
+		case "/api/v1/totp/activate":
+			if r.Method != http.MethodPost {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			if totp.isEnabled() {
+				problem(w, http.StatusConflict, "totp_already_enabled")
+				return
+			}
+			mu.Lock()
+			p, ok := pending[sessionID]
+			delete(pending, sessionID)
+			mu.Unlock()
+			if !ok || !time.Now().Before(p.expires) {
+				problem(w, http.StatusBadRequest, "totp_enrollment_expired")
+				return
+			}
+			if err := totp.activate(p.secret, r.PostForm.Get("code")); err != nil {
+				problem(w, http.StatusUnprocessableEntity, "invalid_totp")
+				return
+			}
+			respond(w, http.StatusOK, map[string]bool{"enabled": true})
+		case "/api/v1/totp/disable":
+			if r.Method != http.MethodPost {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			got := sha256.Sum256([]byte(r.PostForm.Get("password")))
+			if subtle.ConstantTimeCompare(expected[:], got[:]) != 1 {
+				problem(w, http.StatusUnauthorized, "unauthorized")
+				return
+			}
+			if !totp.verify("", r.PostForm.Get("code"), false) {
+				problem(w, http.StatusUnprocessableEntity, "invalid_totp")
+				return
+			}
+			if err := totp.disable(); err != nil {
+				problem(w, http.StatusInternalServerError, "write_failed")
+				return
+			}
+			// Revoke all other sessions after disabling a second factor.
+			mu.Lock()
+			for id := range sessions {
+				if id != sessionID {
+					delete(sessions, id)
+				}
+			}
+			mu.Unlock()
+			respond(w, http.StatusOK, map[string]bool{"enabled": false})
+		default:
+			problem(w, http.StatusNotFound, "not_found")
+		}
+	}
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
 		if protection.Check(r) != nil {
 			problem(w, 403, "cross_origin")
 			return
@@ -112,77 +249,159 @@ func adminHandler(m *manager, password string) http.Handler {
 			ui.ServeHTTP(w, r)
 			return
 		}
-		cookie := http.Cookie{Name: "rf_session", Path: "/api/v1/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" || os.Getenv("ADMIN_SECURE_COOKIE") == "true"}
-		old, _ := r.Cookie(cookie.Name)
+		baseCookie := sessionCookie(r)
+		old, _ := r.Cookie(baseCookie.Name)
 		now := time.Now()
+
 		if r.URL.Path == "/api/v1/login" && r.Method == "POST" {
 			r.Body = http.MaxBytesReader(w, r.Body, 4096)
 			if r.ParseForm() != nil {
-				problem(w, 400, "invalid_form")
+				problem(w, http.StatusBadRequest, "invalid_form")
 				return
 			}
 			got := sha256.Sum256([]byte(r.PostForm.Get("password")))
 			if r.PostForm.Get("username") != "admin" || subtle.ConstantTimeCompare(expected[:], got[:]) != 1 {
-				bucket, _ := failures.GetLimiter(loginIP(r, trusted))
-				if !bucket.Allow() || !global.Allow() {
-					problem(w, 429, "too_many_attempts")
+				if !allowAttempt(r) {
+					problem(w, http.StatusTooManyRequests, "too_many_attempts")
 					return
 				}
 				if strings.Contains(r.Header.Get("Accept"), "text/html") {
-					http.Redirect(w, r, "/?failed", 303)
+					http.Redirect(w, r, "/?failed", http.StatusSeeOther)
 					return
 				}
-				problem(w, 401, "unauthorized")
+				problem(w, http.StatusUnauthorized, "unauthorized")
 				return
 			}
-			cookie.Value = rand.Text()
-			mu.Lock()
-			for id, end := range sessions {
-				if !now.Before(end) {
-					delete(sessions, id)
+
+			if totp.isEnabled() {
+				preCookie, preErr := r.Cookie("rf_preauth")
+				code := strings.TrimSpace(r.PostForm.Get("otp"))
+				if code == "" {
+					token := preAuth.issue()
+					if preErr == nil {
+						preAuth.revoke(preCookie.Value)
+					}
+					preC := sessionCookie(r)
+					preC.Name = "rf_preauth"
+					preC.Path = "/api/v1/login"
+					preC.Value = token
+					preC.MaxAge = int(preAuthTTL / time.Second)
+					http.SetCookie(w, &preC)
+					if strings.Contains(r.Header.Get("Accept"), "text/html") {
+						http.Redirect(w, r, "/?otp=required", http.StatusSeeOther)
+						return
+					}
+					problem(w, http.StatusUnauthorized, "totp_required")
+					return
 				}
+				if preErr != nil {
+					if strings.Contains(r.Header.Get("Accept"), "text/html") {
+						http.Redirect(w, r, "/?failed=expired", http.StatusSeeOther)
+						return
+					}
+					problem(w, http.StatusUnauthorized, "preauth_expired")
+					return
+				}
+				if !allowAttempt(r) {
+					problem(w, http.StatusTooManyRequests, "too_many_attempts")
+					return
+				}
+				if !preAuth.valid(preCookie.Value) {
+					if strings.Contains(r.Header.Get("Accept"), "text/html") {
+						http.Redirect(w, r, "/?failed=expired", http.StatusSeeOther)
+						return
+					}
+					problem(w, http.StatusUnauthorized, "preauth_expired")
+					return
+				}
+				if !totp.verify("", code, true) {
+					if !preAuth.fail(preCookie.Value) {
+						if strings.Contains(r.Header.Get("Accept"), "text/html") {
+							http.Redirect(w, r, "/?failed=expired", http.StatusSeeOther)
+							return
+						}
+						problem(w, http.StatusUnauthorized, "preauth_expired")
+						return
+					}
+					if strings.Contains(r.Header.Get("Accept"), "text/html") {
+						http.Redirect(w, r, "/?failed=otp", http.StatusSeeOther)
+						return
+					}
+					problem(w, http.StatusUnauthorized, "invalid_totp")
+					return
+				}
+				preAuth.revoke(preCookie.Value)
+				clearSessionCookie(w, r, "rf_preauth", "/api/v1/login")
+			} else if _, err := r.Cookie("rf_preauth"); err == nil {
+				clearSessionCookie(w, r, "rf_preauth", "/api/v1/login")
 			}
-			if old != nil {
-				delete(sessions, old.Value)
-			}
-			if len(sessions) >= 128 {
-				mu.Unlock()
-				problem(w, 429, "session_limit")
+
+			ok, cookie := issueSession(w, r, now, old)
+			if !ok {
+				problem(w, http.StatusTooManyRequests, "session_limit")
 				return
 			}
-			sessions[cookie.Value] = now.Add(8 * time.Hour)
-			mu.Unlock()
-			http.SetCookie(w, &cookie)
-			http.Redirect(w, r, "/", 303)
+			http.SetCookie(w, cookie)
+			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
 		if old == nil {
-			problem(w, 401, "unauthorized")
+			problem(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
 		mu.Lock()
 		valid := now.Before(sessions[old.Value])
 		mu.Unlock()
 		if !valid {
-			problem(w, 401, "unauthorized")
+			problem(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
 		if r.Method != "GET" && r.Method != "HEAD" && r.Header.Get("X-RegistryFlow-Admin") != "1" {
-			problem(w, 403, "admin_header_required")
+			problem(w, http.StatusForbidden, "admin_header_required")
 			return
 		}
 		if r.Method == "POST" && r.URL.Path == "/api/v1/logout" {
 			mu.Lock()
 			delete(sessions, old.Value)
 			mu.Unlock()
-			cookie.MaxAge = -1
-			http.SetCookie(w, &cookie)
-			w.WriteHeader(204)
+			baseCookie.MaxAge = -1
+			baseCookie.Value = ""
+			http.SetCookie(w, &baseCookie)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/v1/totp/") {
+			handleTOTPAdmin(w, r, old.Value)
 			return
 		}
 		mux.ServeHTTP(w, r)
-	})
+	}), nil
 }
+
+type pendingTOTPEnrollment struct {
+	secret  string
+	expires time.Time
+}
+
+func sessionCookie(r *http.Request) http.Cookie {
+	return http.Cookie{
+		Name:     "rf_session",
+		Path:     "/api/v1/",
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" || os.Getenv("ADMIN_SECURE_COOKIE") == "true",
+	}
+}
+
+func clearSessionCookie(w http.ResponseWriter, r *http.Request, name, path string) {
+	c := sessionCookie(r)
+	c.Name = name
+	c.Path = path
+	c.MaxAge = -1
+	c.Value = ""
+	http.SetCookie(w, &c)
+}
+
 func (m *manager) status(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	g := m.active.Load()
