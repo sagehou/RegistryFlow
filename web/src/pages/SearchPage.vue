@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Check, ChevronLeft, ChevronRight, Copy, Loader2, Search } from 'lucide-vue-next'
 import { fetchTags, searchImages, type Repository, type TagInfo } from '@/api'
-import { copyText, errorMessage, formatSize, formatTimeAgo } from '@/lib/utils'
+import { copyText, errorMessage, formatArchs, formatSize, formatTimeAgo } from '@/lib/utils'
 
 interface RepoView {
   raw: Repository

@@ -8,9 +8,6 @@ import {
   triggerDownload,
 } from '@/api'
 import { errorMessage } from '@/lib/utils'
-import Button from '@/components/ui/Button.vue'
-import Input from '@/components/ui/Input.vue'
-import Textarea from '@/components/ui/Textarea.vue'
 import Switch from '@/components/ui/Switch.vue'
 
 const mode = ref<'single' | 'batch'>('single')
