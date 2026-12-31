@@ -28,7 +28,7 @@ function OtpField({ id, value, onChange, disabled, label }: { id: string; value:
       render={({ slots }) => (
         <div className="otp-slots" aria-label={`6 位动态验证码，已输入 ${value.length} 位`}>
           {slots.map((slot, idx) => (
-            <div key={idx} className={`otp-slot ${slot.isActive ? "is-active" : ""}`}>
+            <div key={idx} className={`otp-slot ${slot.isActive ? "active" : ""}`}>
               {slot.char}
               {slot.isActive && <span className="otp-caret" aria-hidden="true" />}
             </div>
@@ -161,8 +161,8 @@ export function TotpSettings({ enabled, onChanged }: { enabled: boolean; onChang
         }
       >
         <div className="totp-enroll-body">
-          <div className="qr-bind-layout">
-            <div className="qr-card">
+          <div className="qr-center">
+            <div className="qr-box">
               <QRCodeSVG
                 value={uri}
                 size={200}
@@ -173,22 +173,19 @@ export function TotpSettings({ enabled, onChanged }: { enabled: boolean; onChang
                 title="RegistryFlow 两步验证绑定二维码"
               />
             </div>
-            <div className="text-sm space-y-1">
-              <p className="m-0 font-medium">扫码添加后输入动态码</p>
-              <p className="m-0 text-xs" style={{ color: "var(--muted)" }}>支持 Google Authenticator、1Password 等</p>
-            </div>
+            <p className="text-xs muted mt-3 mb-0">使用验证器扫码添加</p>
           </div>
 
           <div className="otp-center qr-otp-block">
             <OtpField id={`${baseId}-enroll-otp`} value={otp} onChange={setOtp} disabled={busy} label="输入验证器的 6 位动态码" />
           </div>
-          {error && <p className="status-banner error" role="alert">{error}</p>}
+          {error && <p className="inline-error" role="alert">{error}</p>}
 
-          <details className="manual-key-disclosure">
+          <details className="manual-details">
             <summary>无法扫码？手动输入密钥</summary>
-            <div className="manual-key-body">
+            <div >
               <p className="mono manual-key-text">{groupSecret(secret)}</p>
-              <div className="chip-row">
+              <div className="flex justify-center gap-2">
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyValue(secret, "secret")}>
                   {copied === "secret" ? <Check size={13} /> : <Copy size={13} />}
                   {copied === "secret" ? "已复制密钥" : "复制密钥"}
@@ -233,7 +230,7 @@ export function TotpSettings({ enabled, onChanged }: { enabled: boolean; onChang
             <span className="field-label">当前 6 位动态验证码</span>
             <OtpField id={`${baseId}-disable-otp`} value={otp} onChange={setOtp} disabled={busy} label="输入 6 位动态验证码" />
           </div>
-          {error && <p className="status-banner error" role="alert">{error}</p>}
+          {error && <p className="inline-error" role="alert">{error}</p>}
         </div>
       </Modal>
       <span className="visually-hidden" aria-live="polite">{copied ? "已复制到剪贴板" : ""}</span>

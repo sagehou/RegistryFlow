@@ -63,7 +63,7 @@ export function Modal({ open, onClose, title, children, footer, wide = false, di
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      className={`rf-dialog ${wide ? "rf-dialog-wide" : ""} ${closing ? "is-closing" : ""}`}
+      className={`rf-dialog ${wide ? "wide" : ""} ${closing ? "is-closing" : ""}`}
       {...({ closedby: dismissable ? "any" : "closerequest" } as Record<string, string>)}
       onPointerDown={(e) => { if (dismissable) pressedOutside.current = outside(e.nativeEvent); }}
       onPointerUp={(e) => {
@@ -74,16 +74,16 @@ export function Modal({ open, onClose, title, children, footer, wide = false, di
       }}
     >
       <div className="dialog-card">
-        <header className="dialog-header">
+        <header className="dialog-head">
           <h2 id={titleId}>{title}</h2>
           {dismissable && (
-            <button type="button" className="icon-btn" aria-label="关闭" onClick={onClose}>
+            <button type="button" className="icon-btn sm" aria-label="关闭" onClick={onClose}>
               <X size={17} />
             </button>
           )}
         </header>
         <div className="dialog-body">{children}</div>
-        {footer && <footer className="dialog-footer">{footer}</footer>}
+        {footer && <footer className="dialog-foot">{footer}</footer>}
       </div>
     </dialog>,
     document.body,

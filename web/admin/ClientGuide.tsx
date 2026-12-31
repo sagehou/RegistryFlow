@@ -48,7 +48,7 @@ export function ClientGuide({
     return (
       <section className="client-guide">
 
-        <p className="muted-text">请先配置共享入口或此仓库的独立业务域名。</p>
+        <p className="muted">请先配置共享入口或此仓库的独立业务域名。</p>
       </section>
     );
   }
@@ -69,9 +69,9 @@ export function ClientGuide({
         <datalist id={listId}>
           {hosts.map((h) => <option key={h} value={address(h)} />)}
         </datalist>
-        <div className="chip-row">
+        <div className="flex flex-wrap gap-2 mt-2">
           {hosts.map((h) => (
-            <button key={h} type="button" className={`chip ${endpoint === address(h) ? "active" : ""}`} onClick={() => choose(address(h))}>
+            <button key={h} type="button" className={`btn btn-sm ${endpoint === address(h) ? "btn-primary" : "btn-secondary"}`} onClick={() => choose(address(h))}>
               {h}
             </button>
           ))}
@@ -83,9 +83,9 @@ export function ClientGuide({
       </div>
 
       {!config || !tool ? (
-        <p className="field-hint">请填写上方已配置的业务域名，例如 {address(hosts[0]!)}</p>
+        <p className="text-xs muted">请填写上方已配置的业务域名，例如 {address(hosts[0]!)}</p>
       ) : !config.valid ? (
-        <p className="field-error">请输入有效的镜像路径。</p>
+        <p className="inline-error">请输入有效的镜像路径。</p>
       ) : (
         <>
           <div className="field">
@@ -97,13 +97,14 @@ export function ClientGuide({
             </select>
           </div>
 
-          {!config.tls && <p className="callout callout-warning small-text">远程客户端建议使用 HTTPS。</p>}
+          {!config.tls && <p className="pill warn">远程客户端建议使用 HTTPS。</p>}
           {tool.blocks.map((b) => (
-            <div key={b.title} className="code-box">
-              <div className="code-box-head">
+            <div key={b.title} className="code-block">
+              <div className="code-block-head">
                 <span>{b.title}</span>
                 <button
                   type="button"
+                  className="code-copy-btn"
                   onClick={async () => {
                     try {
                       await navigator.clipboard.writeText(b.code);
@@ -119,7 +120,7 @@ export function ClientGuide({
                   {copied === b.code ? "已复制" : "复制"}
                 </button>
               </div>
-              <pre tabIndex={0}>{b.code}</pre>
+              <pre className="!p-3"><code>{b.code}</code></pre>
             </div>
           ))}
 

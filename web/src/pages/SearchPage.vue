@@ -3,9 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Check, ChevronLeft, ChevronRight, Copy, Loader2, Search } from 'lucide-vue-next'
 import { fetchTags, searchImages, type Repository, type TagInfo } from '@/api'
-import { copyText, errorMessage, formatArchs, formatNumber, formatSize, formatTimeAgo } from '@/lib/utils'
-import Button from '@/components/ui/Button.vue'
-import Input from '@/components/ui/Input.vue'
+import { copyText, errorMessage, formatSize, formatTimeAgo } from '@/lib/utils'
 
 interface RepoView {
   raw: Repository
@@ -138,71 +136,71 @@ watch(
 </script>
 
 <template>
-  <div class="search-clean-page">
-    <h1 class="page-title-clean">镜像搜索</h1>
-    <form class="search-clean-bar" role="search" @submit.prevent="onSearch">
-      <div class="link-input-wrap">
-        <Search class="size-4" />
-        <input v-model="query" type="search" placeholder="搜索 Docker Hub，例如 nginx、redis…" aria-label="搜索镜像">
-        <button type="submit" class="link-submit" :disabled="searching">
-          <Loader2 v-if="searching" class="size-3.5 animate-spin" />
+  <div>
+    <div class="search-top">
+      <h1 class="page-heading">镜像搜索</h1>
+      <form class="link-input-row max-w-2xl" role="search" @submit.prevent="onSearch">
+        <div class="link-input-shell">
+          <Search class="size-4" />
+          <input v-model="query" type="search" placeholder="搜索 Docker Hub，例如 nginx、redis、ubuntu…" aria-label="搜索镜像">
+        </div>
+        <button type="submit" class="btn btn-primary btn-lg" :disabled="searching">
+          <Loader2 v-if="searching" class="size-4 animate-spin" />
           <span v-else>搜索</span>
         </button>
-      </div>
-    </form>
-
-    <p v-if="searchError" role="alert" class="inline-error mt-4">{{ searchError }}</p>
-
-    <div v-if="results.length" class="search-split">
-      <ul class="repo-clean-list" aria-label="搜索结果">
-        <li v-for="item in results" :key="`${item.namespace}/${item.name}`">
-          <button type="button" class="repo-clean-item" :class="{ active: selected?.namespace === item.namespace && selected?.name === item.name }" @click="loadTagPage(item, 1)">
-            <span class="repo-clean-name">
-              {{ item.displayName }}
-              <span v-if="item.raw.is_official" class="official-dot" title="官方镜像">官方</span>
-            </span>
-            <span class="repo-clean-pulls">{{ formatNumber(item.raw.pull_count || 0) }}</span>
-          </button>
-        </li>
-      </ul>
-
-      <section class="tags-clean-pane" aria-label="镜像标签">
-        <template v-if="selected">
-          <div class="tags-clean-head">
-            <h2>{{ selected.fullRepoName }}</h2>
-            <button type="button" class="text-action" @click="copyPull()">{{ copiedTag === '*' ? '已复制' : '复制地址' }}</button>
-          </div>
-          <Input v-model="tagFilter" placeholder="筛选标签…" aria-label="筛选标签" class="tags-filter-input" />
-
-          <p v-if="tagsError" class="inline-error mt-3">{{ tagsError }}</p>
-          <div v-else-if="tagsLoading" class="py-8 text-center text-muted-foreground"><Loader2 class="mx-auto size-4 animate-spin" /></div>
-          <ul v-else class="tag-clean-list">
-            <li v-for="{ tag, size } in displayTags" :key="tag.name" class="tag-clean-row">
-              <div class="min-w-0">
-                <span class="mono font-medium">{{ tag.name }}</span>
-                <span class="tag-clean-meta">{{ [size, formatTimeAgo(tag.last_updated)].filter(Boolean).join(' · ') }}</span>
-              </div>
-              <button type="button" class="icon-button size-8!" :aria-label="`复制 ${tag.name} 拉取命令`" @click="copyPull(tag.name)">
-                <Check v-if="copiedTag === tag.name" class="size-3.5 text-primary" />
-                <Copy v-else class="size-3.5" />
-              </button>
-            </li>
-            <li v-if="!displayTags.length" class="py-8 text-center text-sm text-muted-foreground">无匹配标签</li>
-          </ul>
-
-          <div class="simple-pagination">
-            <Button variant="ghost" size="icon" class="size-8!" aria-label="上一页" :disabled="tagsLoading || tagsPage <= 1" @click="selected && loadTagPage(selected, tagsPage - 1)"><ChevronLeft class="size-4" /></Button>
-            <span class="mono">{{ tagsPage }}</span>
-            <Button variant="ghost" size="icon" class="size-8!" aria-label="下一页" :disabled="tagsLoading || !tagsHasMore" @click="selected && loadTagPage(selected, tagsPage + 1)"><ChevronRight class="size-4" /></Button>
-          </div>
-        </template>
-      </section>
+      </form>
+      <p v-if="searchError" role="alert" class="inline-error">{{ searchError }}</p>
     </div>
 
-    <div v-if="totalPages > 1 && results.length" class="simple-pagination mt-4">
-      <Button variant="ghost" size="icon" class="size-8!" aria-label="上一页结果" :disabled="searching || resultsPage <= 1" @click="runSearch(query, resultsPage - 1)"><ChevronLeft class="size-4" /></Button>
-      <span class="mono text-xs">{{ resultsPage }} / {{ totalPages }}</span>
-      <Button variant="ghost" size="icon" class="size-8!" aria-label="下一页结果" :disabled="searching || resultsPage >= totalPages" @click="runSearch(query, resultsPage + 1)"><ChevronRight class="size-4" /></Button>
+    <div v-if="results.length || selected" class="search-layout" :class="{ single: !selected && results.length > 0 }">
+      <div v-if="results.length" class="surface-card">
+        <ul class="repo-list-clean" aria-label="搜索结果">
+          <li v-for="item in results" :key="`${item.namespace}/${item.name}`">
+            <button type="button" class="repo-row-btn" :class="{ active: selected?.namespace === item.namespace && selected?.name === item.name }" @click="loadTagPage(item, 1)">
+              <div class="repo-row-title">
+                <span class="truncate">{{ item.displayName }}</span>
+                <span v-if="item.raw.is_official" class="official-tag">官方</span>
+              </div>
+              <p v-if="item.raw.short_description" class="repo-row-desc">{{ item.raw.short_description }}</p>
+            </button>
+          </li>
+        </ul>
+        <div v-if="totalPages > 1" class="page-controls pb-3">
+          <button type="button" class="icon-button bordered" aria-label="上一页" :disabled="searching || resultsPage <= 1" @click="runSearch(query, resultsPage - 1)"><ChevronLeft class="size-3.5" /></button>
+          <span class="font-mono text-xs">{{ resultsPage }} / {{ totalPages }}</span>
+          <button type="button" class="icon-button bordered" aria-label="下一页" :disabled="searching || resultsPage >= totalPages" @click="runSearch(query, resultsPage + 1)"><ChevronRight class="size-3.5" /></button>
+        </div>
+      </div>
+
+      <section v-if="selected" class="surface-card tags-pane" aria-label="镜像标签">
+        <div class="tags-head">
+          <h2>{{ selected.fullRepoName }}</h2>
+          <button type="button" class="btn btn-outline btn-sm" @click="copyPull()">{{ copiedTag === '*' ? '已复制' : '复制地址' }}</button>
+        </div>
+        <input v-model="tagFilter" class="field-box" placeholder="筛选当前页标签…" aria-label="筛选标签">
+
+        <p v-if="tagsError" class="inline-error mt-4">{{ tagsError }}</p>
+        <div v-else-if="tagsLoading" class="py-12 text-center"><Loader2 class="mx-auto size-5 animate-spin text-muted-foreground" /></div>
+        <ul v-else class="list-none p-0 mt-3 mb-0">
+          <li v-for="{ tag, size } in displayTags" :key="tag.name" class="tag-row">
+            <div class="min-w-0 truncate">
+              <span class="tag-name">{{ tag.name }}</span>
+              <span class="tag-meta">{{ [size, formatTimeAgo(tag.last_updated)].filter(Boolean).join(' · ') }}</span>
+            </div>
+            <button type="button" class="icon-button bordered shrink-0 !h-8 !w-8" :aria-label="`复制 ${tag.name}`" @click="copyPull(tag.name)">
+              <Check v-if="copiedTag === tag.name" class="size-3.5 text-primary" />
+              <Copy v-else class="size-3.5" />
+            </button>
+          </li>
+          <li v-if="!displayTags.length" class="py-8 text-center text-xs text-muted-foreground">没有匹配的标签</li>
+        </ul>
+
+        <div class="page-controls">
+          <button type="button" class="icon-button bordered" aria-label="上一页标签" :disabled="tagsLoading || tagsPage <= 1" @click="selected && loadTagPage(selected, tagsPage - 1)"><ChevronLeft class="size-3.5" /></button>
+          <span class="font-mono text-xs">第 {{ tagsPage }} 页</span>
+          <button type="button" class="icon-button bordered" aria-label="下一页标签" :disabled="tagsLoading || !tagsHasMore" @click="selected && loadTagPage(selected, tagsPage + 1)"><ChevronRight class="size-3.5" /></button>
+        </div>
+      </section>
     </div>
   </div>
 </template>

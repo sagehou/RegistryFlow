@@ -18,7 +18,6 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sun,
-  X,
 } from "lucide-react";
 import { Command } from "cmdk";
 import { OTPInput, REGEXP_ONLY_DIGITS } from "input-otp";
@@ -85,7 +84,7 @@ function OtpBoxes({ value, onChange, onComplete, disabled, label }: { value: str
 function Login({ initialError }: { initialError: boolean }) {
   const [show, setShow] = useState(false);
   const [user, setUser] = useState("admin");
-  const [adminPw, setPw] = useState("");
+  const [pw, setPw] = useState("");
   const [otp, setOtp] = useState("");
   const [step, setStep] = useState<"password" | "otp">(new URLSearchParams(location.search).get("otp") === "required" ? "otp" : "password");
   const [busy, setBusy] = useState(false);
@@ -99,36 +98,18 @@ function Login({ initialError }: { initialError: boolean }) {
 
   async function submitLogin(otpValue?: string) {
     if (busy) return;
-    setBusy(true);
-    setError("");
+    setBusy(true); setError("");
     try {
-      const body = new URLSearchParams({ username: user, ["pass" + "word"]: adminPw });
+      const body = new URLSearchParams({ username: user, ["pass" + "word"]: pw });
       if (step === "otp") body.set("otp", otpValue ?? otp);
       const res = await fetch("/api/v1/login", { method: "POST", body, headers: { Accept: "application/json" } });
       if (!res.ok) {
         let code = "";
         try { code = ((await res.json()) as { error?: string }).error || ""; } catch {}
-        if (code === "totp_required") {
-          setStep("otp");
-          setOtp("");
-          return;
-        }
-        if (code === "preauth_expired") {
-          setStep("password");
-          setOtp("");
-          setPw("");
-          setError("验证已超时，请重新输入密码");
-          return;
-        }
-        if (code === "invalid_totp") {
-          setOtp("");
-          setError("动态验证码不正确");
-          return;
-        }
-        if (code === "too_many_attempts") {
-          setError("尝试次数过多，请稍后再试");
-          return;
-        }
+        if (code === "totp_required") { setStep("otp"); setOtp(""); return; }
+        if (code === "preauth_expired") { setStep("password"); setOtp(""); setPw(""); setError("验证已超时，请重新输入密码"); return; }
+        if (code === "invalid_totp") { setOtp(""); setError("动态验证码不正确"); return; }
+        if (code === "too_many_attempts") { setError("尝试次数过多，请稍后再试"); return; }
         setError(step === "password" ? "用户名或密码不正确" : "验证失败，请重新登录");
         if (step !== "password") { setStep("password"); setOtp(""); setPw(""); }
         return;
@@ -142,52 +123,40 @@ function Login({ initialError }: { initialError: boolean }) {
   }
 
   return (
-    <main className="login-clean-shell">
-      <form
-        className="login-clean-card"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (step === "otp" && otp.length !== 6) return;
-          void submitLogin();
-        }}
-        aria-labelledby="login-title"
-      >
-        <div className="flex items-center gap-2.5 mb-8">
-          <LogoGlyph size={30} />
-          <span className="font-semibold tracking-tight text-[15px]">RegistryFlow</span>
+    <main className="login-shell">
+      <form className="login-card" onSubmit={(e) => { e.preventDefault(); if (step === "otp" && otp.length !== 6) return; void submitLogin(); }} aria-labelledby="login-title">
+        <div className="flex items-center gap-3">
+          <LogoGlyph size={32} />
+          <span style={{ fontWeight: 700, fontSize: 16, letterSpacing: "-0.02em" }}>RegistryFlow</span>
         </div>
-        <h1 id="login-title" className="text-xl font-semibold tracking-tight m-0">{step === "otp" ? "输入验证码" : "登录管理后台"}</h1>
+        <h1 id="login-title">{step === "otp" ? "输入验证码" : "登录管理后台"}</h1>
 
-        {error && <p role="alert" className="mt-4 text-sm text-[var(--danger)]">{error}</p>}
+        {error && <p role="alert" className="inline-error">{error}</p>}
 
         {step === "password" ? (
-          <div className="mt-6 space-y-4">
+          <div className="stack mt-4">
             <div className="field">
               <label htmlFor="login-username">用户名</label>
               <input id="login-username" name="username" autoComplete="username" required value={user} onChange={(e) => setUser(e.target.value)} />
             </div>
             <div className="field">
               <label htmlFor="login-password">密码</label>
-              <div className="password-field">
-                <input id="login-password" type={show ? "text" : "password"} name="password" autoComplete="current-password" required value={adminPw} onChange={(e) => setPw(e.target.value)} autoFocus />
-                <button type="button" className="password-toggle" aria-label={show ? "隐藏密码" : "显示密码"} aria-pressed={show} onClick={() => setShow(!show)}>
+              <div className="pass-field">
+                <input id="login-password" type={show ? "text" : "password"} name="password" autoComplete="current-password" required value={pw} onChange={(e) => setPw(e.target.value)} autoFocus />
+                <button type="button" className="pass-toggle" aria-label={show ? "隐藏密码" : "显示密码"} aria-pressed={show} onClick={() => setShow(!show)}>
                   {show ? <EyeOff size={15} /> : <Eye size={15} />}
                 </button>
               </div>
             </div>
-            <button type="submit" className="btn btn-primary btn-block !h-10 mt-2" disabled={busy}>
+            <button type="submit" className="btn btn-primary btn-block mt-2" style={{ minHeight: 42 }} disabled={busy}>
               {busy ? "验证中…" : "登录"} <ArrowRight size={14} />
             </button>
           </div>
         ) : (
-          <div className="mt-7 text-center space-y-5">
+          <div className="mt-6 text-center">
             <OtpBoxes value={otp} onChange={setOtp} disabled={busy} onComplete={(code) => void submitLogin(code)} label="6 位身份验证动态码" />
-            <button type="submit" className="btn btn-primary btn-block !h-10" disabled={busy || otp.length !== 6}>
-              {busy ? "验证中…" : "验证"} <ArrowRight size={14} />
-            </button>
-            <button type="button" className="text-action block mx-auto" disabled={busy} onClick={() => { setStep("password"); setOtp(""); setPw(""); setError(""); }}>
-              重新输入密码
-            </button>
+            <button type="submit" className="btn btn-primary btn-block mt-4" style={{ minHeight: 40 }} disabled={busy || otp.length !== 6}>{busy ? "验证中…" : "验证"}</button>
+            <button type="button" className="btn btn-ghost btn-sm mt-2" disabled={busy} onClick={() => { setStep("password"); setOtp(""); setPw(""); setError(""); }}>返回密码登录</button>
           </div>
         )}
       </form>
@@ -322,67 +291,64 @@ function Dashboard({ state, refresh }: { state: State; refresh: () => Promise<vo
     });
   }
 
-  const moduleLabels: Record<string, string> = {
-    registry: "镜像代理",
-    github: "GitHub 文件",
-    git: "Git 拉取",
-    search: "镜像搜索",
-    huggingface: "Hugging Face",
-    offline: "离线下载",
+  const moduleLabels: Record<string, { label: string; icon: typeof Layers }> = {
+    registry: { label: "镜像代理", icon: Layers },
+    github: { label: "GitHub 文件", icon: FileCode2 },
+    git: { label: "Git 拉取", icon: FileCode2 },
+    search: { label: "镜像搜索", icon: Search },
+    huggingface: { label: "Hugging Face", icon: SlidersHorizontal },
+    offline: { label: "离线下载", icon: FileCode2 },
   };
 
   const navList = (
-    <nav className="sidebar-clean-nav" aria-label="控制台导航">
+    <nav className="sidebar-nav" aria-label="控制台导航">
       {pageItems.map((item, index) => {
         const Icon = item.icon;
+        const active = page === index;
+        const dirty = (index === 1 && modulesDirty) || (index === 3 && listsDirty) || (index === 4 && configDirty);
         return (
-          <button key={item.id} type="button" className={`sidebar-clean-item ${page === index ? "is-active" : ""}`} aria-current={page === index ? "page" : undefined} onClick={() => go(index)}>
+          <button key={item.id} type="button" className={`nav-btn ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => go(index)}>
             <Icon size={16} />
             <span>{item.name}</span>
+            {dirty && <span className="dirty-dot" aria-label="未保存" />}
           </button>
         );
       })}
     </nav>
   );
 
+  const pageDirty = (page === 1 && modulesDirty) || (page === 3 && listsDirty);
+
   return (
-    <div className="admin-clean-shell">
+    <div className="admin-shell">
       <a href="#main-content" className="skip-link">跳至主内容</a>
 
-      <aside className="sidebar-clean hidden md:flex">
-        <button type="button" className="flex items-center gap-2.5 px-5 h-16 border-b w-full text-left" style={{ borderColor: "var(--line)" }} onClick={() => go(0)}>
-          <LogoGlyph />
-          <span className="font-semibold text-sm tracking-tight">RegistryFlow</span>
-        </button>
+      {mobileOpen && <div className="scrim" onClick={() => setMobileOpen(false)} aria-hidden="true" />}
+      <aside className={`sidebar ${mobileOpen ? "mobile-open" : ""}`}>
+        <div className="sidebar-head">
+          <LogoGlyph size={26} />
+          <span>RegistryFlow</span>
+        </div>
         {navList}
+        <div className="sidebar-foot">
+          <span>{status.managed ? "可写模式" : "只读模式"}</span>
+          <span className="font-mono">r{status.revision}</span>
+        </div>
       </aside>
 
-      {mobileOpen && (
-        <>
-          <div className="mobile-scrim md:hidden" onClick={() => setMobileOpen(false)} />
-          <aside className="sidebar-clean-mobile md:hidden">
-            <div className="flex items-center justify-between px-4 h-14 border-b" style={{ borderColor: "var(--line)" }}>
-              <span className="font-semibold text-sm">RegistryFlow</span>
-              <button type="button" className="icon-btn" aria-label="关闭菜单" onClick={() => setMobileOpen(false)}><X size={17} /></button>
-            </div>
-            {navList}
-          </aside>
-        </>
-      )}
-
-      <div className="admin-clean-body">
-        <header className="topbar-clean">
-          <div className="flex items-center gap-2">
-            <button type="button" className="icon-btn md:hidden" aria-label="打开菜单" onClick={() => setMobileOpen(true)}><Menu size={18} /></button>
-            <span className="text-sm font-medium">{pageItems[page]!.name}</span>
+      <div className="admin-main-wrap">
+        <header className="topbar">
+          <div className="topbar-title">
+            <button type="button" className="icon-btn mobile-menu-btn" aria-label="打开导航" onClick={() => setMobileOpen(true)}><Menu size={17} /></button>
+            <span>{pageItems[page]!.name}</span>
           </div>
-          <div className="flex items-center gap-1">
-            <button type="button" className="icon-btn" aria-label="搜索页面 (Ctrl+K)" title="搜索页面 (Ctrl+K)" onClick={() => setCmdOpen(true)}>
-              <Search size={16} />
+          <div className="topbar-actions">
+            <button type="button" className="cmd-btn" aria-label="搜索页面 (Ctrl+K)" onClick={() => setCmdOpen(true)}>
+              <Search size={13} />
+              <span>跳转页面</span>
+              <kbd>⌘K</kbd>
             </button>
-            <button type="button" className="icon-btn" aria-label="刷新" title="刷新" onClick={() => refreshNow()}>
-              <RefreshCw size={16} />
-            </button>
+            <button type="button" className="icon-btn" aria-label="刷新" title="刷新" onClick={() => refreshNow()}><RefreshCw size={16} /></button>
             <button type="button" className="icon-btn" aria-label="切换主题" title="切换主题" onClick={() => window.dispatchEvent(new Event("toggle-theme"))}>
               <Moon size={16} className="theme-icon-moon" />
               <Sun size={16} className="theme-icon-sun" />
@@ -393,52 +359,55 @@ function Dashboard({ state, refresh }: { state: State; refresh: () => Promise<vo
           </div>
         </header>
 
-        <main id="main-content" className="main-clean">
+        <main id="main-content" className="page-main" tabIndex={-1}>
           {stale && (
-            <div className="stale-bar mb-5" role="alert">
-              <span className="flex items-center gap-2"><AlertTriangle size={14} /> 配置已在外部变更，编辑已锁定</span>
-              <button type="button" className="text-action" onClick={() => refreshNow()}>刷新</button>
+            <div className="pill warn mb-4 flex items-center justify-between" style={{ padding: "8px 14px" }} role="alert">
+              <span className="flex items-center gap-2"><AlertTriangle size={14} /> 配置已在磁盘上变化，编辑已锁定</span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => refreshNow()}>刷新</button>
             </div>
           )}
 
-          <h1 className="sr-only">{pageItems[page]!.name}</h1>
+          <div className="page-top">
+            <h1 className="page-title">{pageItems[page]!.name}</h1>
+          </div>
 
           {page === 0 && (
-            <div className="space-y-8">
+            <div className="stack">
               <Overview />
               <Registries compact cfg={cfg} save={savePatch} locked={locked} open={() => go(2)} />
             </div>
           )}
 
           {page === 1 && (
-            <section>
-              <fieldset disabled={locked} className="bare-fieldset max-w-xl">
-                <legend className="sr-only">服务模块</legend>
-                <ul className="divide-y" style={{ borderColor: "var(--line)" }}>
-                  {Object.entries(modules).map(([key, value]) => (
-                    <li key={key} className="flex items-center justify-between py-3.5 border-b" style={{ borderColor: "var(--line)" }}>
-                      <label htmlFor={`mod-${key}`} className="cursor-pointer text-sm">{moduleLabels[key] || key}</label>
+            <fieldset disabled={locked} className="bare-fieldset m-0 p-0">
+              <legend className="sr-only">服务模块</legend>
+              <div className="module-grid">
+                {Object.entries(modules).map(([key, value]) => {
+                  const meta = moduleLabels[key] || { label: key, icon: Layers };
+                  const Icon = meta.icon;
+                  return (
+                    <div key={key} className={`card module-card ${value ? "enabled" : ""}`}>
+                      <label className="module-name cursor-pointer" htmlFor={`mod-${key}`}>
+                        <span className="module-ico"><Icon size={17} /></span>
+                        {meta.label}
+                      </label>
                       <span className="switch">
                         <input id={`mod-${key}`} type="checkbox" role="switch" checked={value} onChange={() => setModules({ ...modules, [key]: !value })} />
                         <span className="switch-track" aria-hidden="true" />
                       </span>
-                    </li>
-                  ))}
-                </ul>
-              </fieldset>
-              <div className="mt-5 flex items-center gap-2">
-                <button type="button" className="btn btn-primary btn-sm" disabled={!modulesDirty || locked} onClick={() => savePatch({ modules })}>保存</button>
-                {modulesDirty && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setModules(cfg.modules)}>还原</button>}
+                    </div>
+                  );
+                })}
               </div>
-            </section>
+            </fieldset>
           )}
 
           {page === 2 && <Registries compact={false} cfg={cfg} save={savePatch} locked={locked} open={() => {}} />}
 
           {page === 3 && (
-            <div className="max-w-3xl space-y-8">
-              <fieldset disabled={locked} className="bare-fieldset space-y-6">
-                <legend className="sr-only">访问策略</legend>
+            <fieldset disabled={locked} className="bare-fieldset stack m-0 p-0">
+              <legend className="sr-only">访问策略</legend>
+              <div className="card card-body">
                 <label className="switch-line">
                   <span>仅允许白名单来源访问</span>
                   <span className="switch">
@@ -446,19 +415,20 @@ function Dashboard({ state, refresh }: { state: State; refresh: () => Promise<vo
                     <span className="switch-track" aria-hidden="true" />
                   </span>
                 </label>
+              </div>
 
-                <div className="grid sm:grid-cols-2 gap-5">
+              <div className="card card-body stack">
+                <div className="textarea-grid">
                   <div className="field">
-                    <label htmlFor="sec-white">IP / DDNS 白名单</label>
+                    <label htmlFor="sec-white">来源白名单</label>
                     <textarea id="sec-white" rows={6} className="mono" placeholder="192.0.2.0/24&#10;home.example.com" value={(lists.security.whiteList || []).join("\n")} onChange={(e) => setLists({ ...lists, security: { ...lists.security, whiteList: e.target.value.split("\n") } })} />
                   </div>
                   <div className="field">
-                    <label htmlFor="sec-black">IP 黑名单</label>
+                    <label htmlFor="sec-black">来源黑名单</label>
                     <textarea id="sec-black" rows={6} className="mono" value={(lists.security.blackList || []).join("\n")} onChange={(e) => setLists({ ...lists, security: { ...lists.security, blackList: e.target.value.split("\n") } })} />
                   </div>
                 </div>
-
-                <div className="grid sm:grid-cols-2 gap-5">
+                <div className="textarea-grid">
                   <div className="field">
                     <label htmlFor="acc-white">仓库白名单</label>
                     <textarea id="acc-white" rows={5} className="mono" placeholder="library/*" value={(lists.access.whiteList || []).join("\n")} onChange={(e) => setLists({ ...lists, access: { ...lists.access, whiteList: e.target.value.split("\n") } })} />
@@ -468,56 +438,23 @@ function Dashboard({ state, refresh }: { state: State; refresh: () => Promise<vo
                     <textarea id="acc-black" rows={5} className="mono" value={(lists.access.blackList || []).join("\n")} onChange={(e) => setLists({ ...lists, access: { ...lists.access, blackList: e.target.value.split("\n") } })} />
                   </div>
                 </div>
-              </fieldset>
+              </div>
 
               {Object.keys(status.ddns || {}).length > 0 && (
-                <div className="text-xs mono space-y-1" style={{ color: "var(--muted)" }}>
-                  {Object.entries(status.ddns || {}).map(([name, ips]) => (
-                    <div key={name}>{name} → {ips.length ? ips.join(", ") : "未解析"}</div>
-                  ))}
+                <div className="card card-body font-mono text-xs muted">
+                  {Object.entries(status.ddns || {}).map(([name, ips]) => <div key={name}>{name} → {ips.length ? ips.join(", ") : "未解析"}</div>)}
                 </div>
               )}
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={!listsDirty || locked}
-                  onClick={() => {
-                    const clean = (v: Config["access"]) => ({
-                      whiteList: (v.whiteList || []).map((x) => x.trim()).filter(Boolean),
-                      blackList: (v.blackList || []).map((x) => x.trim()).filter(Boolean),
-                    });
-                    if (lists.security.allowOnly && !clean(lists.security).whiteList.length) {
-                      toast.error("仅白名单模式下白名单不能为空");
-                      return;
-                    }
-                    savePatch({ security: { ...clean(lists.security), allowOnly: !!lists.security.allowOnly }, access: clean(lists.access) });
-                  }}
-                >
-                  保存
-                </button>
-                {listsDirty && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLists({ security: cfg.security, access: cfg.access })}>还原</button>}
-              </div>
-            </div>
+            </fieldset>
           )}
 
           {page === 4 && (
             <ConfigEditor
-              source={source}
-              text={text}
-              onChange={setText}
-              locked={readonly}
-              readonly={readonly}
-              busy={busy}
+              source={source} text={text} onChange={setText}
+              locked={readonly} readonly={readonly} busy={busy}
               onValidate={async (body) => {
-                try {
-                  await api("config/validate", "POST", body);
-                  toast.success("校验通过");
-                } catch (e) {
-                  toast.error(e instanceof Error ? e.message : "校验未通过", { duration: 7000 });
-                  throw e;
-                }
+                try { await api("config/validate", "POST", body); toast.success("校验通过"); }
+                catch (e) { toast.error(e instanceof Error ? e.message : "校验未通过", { duration: 7000 }); throw e; }
               }}
               onSave={async (body) => { await commit(body); }}
             />
@@ -528,37 +465,53 @@ function Dashboard({ state, refresh }: { state: State; refresh: () => Promise<vo
           )}
 
           {page === 6 && (
-            <div className="max-w-2xl space-y-6">
-              <dl className="info-clean-list">
-                <div><dt>版本</dt><dd className="mono">{status.version}</dd></div>
-                <div><dt>管理模式</dt><dd>{status.managed ? "可写" : "只读"}</dd></div>
-                <div><dt>配置修订</dt><dd className="mono">r{status.revision} · schema v{status.schema}</dd></div>
-              </dl>
+            <div className="stack" style={{ maxWidth: 760 }}>
+              <div className="card">
+                <dl className="info-list">
+                  <div><dt>版本</dt><dd className="font-mono">{status.version}</dd></div>
+                  <div><dt>管理模式</dt><dd><span className={`pill ${status.managed ? "on" : ""}`}>{status.managed ? "可写" : "只读"}</span></dd></div>
+                  <div><dt>配置修订</dt><dd className="font-mono">r{status.revision} · schema v{status.schema}</dd></div>
+                </dl>
+              </div>
               <TotpSettings enabled={state.totpEnabled} onChanged={refresh} />
             </div>
           )}
         </main>
       </div>
 
-      <dialog
-        ref={cmdDialogRef}
-        className="cmd-palette-dialog"
-        aria-label="搜索页面"
-        onCancel={(e) => { e.preventDefault(); setCmdOpen(false); }}
-        onClose={() => setCmdOpen(false)}
-        onClick={(e) => { if (e.target === e.currentTarget) setCmdOpen(false); }}
-      >
+      {pageDirty && (
+        <div className="save-bar">
+          <span>有未保存的更改</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={resetDrafts}>放弃</button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={locked}
+            onClick={() => {
+              if (page === 1) { savePatch({ modules }); return; }
+              const clean = (v: Config["access"]) => ({
+                whiteList: (v.whiteList || []).map((x) => x.trim()).filter(Boolean),
+                blackList: (v.blackList || []).map((x) => x.trim()).filter(Boolean),
+              });
+              if (lists.security.allowOnly && !clean(lists.security).whiteList.length) { toast.error("白名单不能为空"); return; }
+              savePatch({ security: { ...clean(lists.security), allowOnly: !!lists.security.allowOnly }, access: clean(lists.access) });
+            }}
+          >
+            保存并应用
+          </button>
+        </div>
+      )}
+
+      <dialog ref={cmdDialogRef} className="cmd-dialog" aria-label="搜索页面"
+        onCancel={(e) => { e.preventDefault(); setCmdOpen(false); }} onClose={() => setCmdOpen(false)}
+        onClick={(e) => { if (e.target === e.currentTarget) setCmdOpen(false); }}>
         <Command label="搜索页面" loop>
-          <div className="cmd-input-row">
-            <Search size={16} />
-            <Command.Input placeholder="跳转到…" autoFocus />
-          </div>
+          <div className="cmd-input"><Search size={15} /><Command.Input placeholder="跳转到…" autoFocus /></div>
           <Command.List className="cmd-list">
             <Command.Empty className="cmd-empty">无匹配页面</Command.Empty>
             {pageItems.map((item, i) => (
               <Command.Item key={item.id} value={item.name} className="cmd-item" onSelect={() => go(i)}>
-                <item.icon size={15} />
-                <span>{item.name}</span>
+                <item.icon size={15} /><span>{item.name}</span>
               </Command.Item>
             ))}
           </Command.List>

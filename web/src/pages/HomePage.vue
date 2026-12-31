@@ -12,9 +12,8 @@ const output = ref('')
 const outputKind = ref<'download' | 'git'>('download')
 const error = ref('')
 const copied = ref(false)
-const busy = ref(false)
 
-async function formatLink() {
+function formatLink() {
   error.value = ''
   copied.value = false
   const res = buildAccelerateResult(input.value, origin, modules)
@@ -29,51 +28,55 @@ async function formatLink() {
 
 async function onCopy() {
   if (!output.value) return
-  busy.value = true
   copied.value = await copyText(output.value)
-  busy.value = false
   if (copied.value) window.setTimeout(() => { copied.value = false }, 1800)
 }
 </script>
 
 <template>
   <div>
-    <section class="hero-clean">
-      <h1 class="hero-title-clean">RegistryFlow</h1>
-      <form v-if="modules.github || modules.git || modules.huggingface" class="link-form" @submit.prevent="formatLink">
-        <div class="link-input-wrap">
-          <Link2 class="size-4" />
-          <input
-            v-model="input"
-            type="text"
-            placeholder="粘贴 GitHub 或 Hugging Face 文件链接、Release 直链或仓库地址"
-            aria-label="原始资源链接"
-            spellcheck="false"
-            autocorrect="off"
-            autocapitalize="off"
-          >
-          <button type="submit" class="link-submit">生成</button>
-        </div>
-        <p v-if="error" role="alert" class="inline-error">
-          <AlertCircle class="size-3.5 shrink-0" />
-          {{ error }}
-        </p>
-      </form>
+    <section class="hero-section">
+      <span class="status-badge"><span class="status-badge-dot" />服务运行中</span>
+      <h1 class="hero-title">Registry<span>Flow</span></h1>
 
-      <Transition name="fade" mode="out-in">
-        <div v-if="output && !error" class="output-strip">
-          <code>{{ output }}</code>
-          <div class="output-actions">
-            <button type="button" class="icon-button" :aria-label="copied ? '已复制' : '复制'" :title="copied ? '已复制' : '复制'" @click="onCopy">
-              <Check v-if="copied" class="size-4 text-primary" />
-              <Copy v-else class="size-4" />
-            </button>
-            <a v-if="outputKind === 'download'" :href="output" target="_blank" rel="noopener noreferrer" class="icon-button" aria-label="打开链接" title="打开链接">
-              <ArrowUpRight class="size-4" />
-            </a>
+      <div v-if="modules.github || modules.git || modules.huggingface" class="surface-card link-panel mt-7">
+        <form class="link-input-row" @submit.prevent="formatLink">
+          <div class="link-input-shell">
+            <Link2 class="size-4" />
+            <input
+              v-model="input"
+              type="text"
+              spellcheck="false"
+              autocorrect="off"
+              autocapitalize="off"
+              placeholder="粘贴 GitHub / Hugging Face 链接或仓库地址…"
+              aria-label="原始资源链接"
+            >
           </div>
-        </div>
-      </Transition>
+          <button type="submit" class="btn btn-primary btn-lg">生成加速地址</button>
+        </form>
+        <p v-if="error" role="alert" class="inline-error"><AlertCircle class="size-3.5 shrink-0" /> {{ error }}</p>
+
+        <Transition name="fade" mode="out-in">
+          <div v-if="output && !error" class="result-panel">
+            <div class="result-panel-head">
+              <span><Check class="size-3.5" /> {{ outputKind === 'git' ? 'Git 克隆命令' : '加速下载链接' }}</span>
+            </div>
+            <div class="result-panel-body">
+              <code>{{ output }}</code>
+              <div class="result-actions">
+                <button type="button" class="dark-icon-btn" :title="copied ? '已复制' : '复制'" :aria-label="copied ? '已复制' : '复制'" @click="onCopy">
+                  <Check v-if="copied" class="size-3.5 text-[#80c29f]" />
+                  <Copy v-else class="size-3.5" />
+                </button>
+                <a v-if="outputKind === 'download'" :href="output" target="_blank" rel="noopener noreferrer" class="dark-icon-btn" aria-label="打开链接" title="打开链接">
+                  <ArrowUpRight class="size-3.5" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </Transition>
+      </div>
     </section>
 
     <RegistryGuide />
