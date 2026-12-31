@@ -22,7 +22,6 @@ function OtpField({ id, value, onChange, disabled, label }: { id: string; value:
       autoComplete="one-time-code"
       pattern={REGEXP_ONLY_DIGITS}
       pasteTransformer={(t: string) => t.replace(/\D/g, "")}
-      pasteTransformer={(text: string) => text.replace(/\D/g, "")}
       disabled={disabled}
       containerClassName="otp-container"
       aria-label={label}
