@@ -1,94 +1,161 @@
+import base64
+import json
 import os
+import subprocess
 import time
+import urllib.request
 from pathlib import Path
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
 
 OUT = Path("ui-shots")
 OUT.mkdir(exist_ok=True)
 PW = os.environ["ADMIN_PREVIEW_PW"]
 
+driver_bin = subprocess.check_output(["bash", "-lc", "command -v chromedriver || find /usr/local/share -name chromedriver -type f | head -1"], text=True).strip()
+proc = subprocess.Popen([driver_bin, "--port=9515"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-def make_driver(w=1440, h=1000):
-    opts = Options()
-    opts.binary_location = "/usr/bin/google-chrome"
-    opts.add_argument("--headless=new")
-    opts.add_argument("--no-sandbox")
-    opts.add_argument("--disable-dev-shm-usage")
-    opts.add_argument("--disable-gpu")
-    opts.add_argument("--hide-scrollbars")
-    opts.add_argument("--lang=zh-CN")
-    opts.add_argument(f"--window-size={w},{h}")
-    return webdriver.Chrome(options=opts)
+for _ in range(30):
+    try:
+        urllib.request.urlopen("http://127.0.0.1:9515/status", timeout=1)
+        break
+    except Exception:
+        time.sleep(0.3)
 
+BASE = "http://127.0.0.1:9515"
 
-def shot(driver, name):
-    driver.execute_script("return document.fonts.ready")
-    time.sleep(0.7)
-    w = driver.get_window_size()["width"]
-    height = driver.execute_script("return Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)")
-    driver.set_window_size(w, min(max(height, 900), 3800))
-    time.sleep(0.3)
-    driver.save_screenshot(str(OUT / f"{name}.png"))
-    driver.set_window_size(w, 1000)
+def req(method, path, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    r = urllib.request.Request(BASE + path, data=data, method=method, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(r, timeout=30) as resp:
+        out = json.loads(resp.read().decode())
+        if isinstance(out, dict) and isinstance(out.get("value"), dict) and "error" in out["value"]:
+            raise RuntimeError(out["value"])
+        return out.get("value")
 
+class Browser:
+    def __init__(self, w=1440, h=1000):
+        caps = {"capabilities": {"alwaysMatch": {"browserName": "chrome", "goog:chromeOptions": {
+            "binary": "/usr/bin/google-chrome",
+            "args": ["--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--hide-scrollbars", "--lang=zh-CN", f"--window-size={w},{h}"],
+        }}}}
+        self.sid = req("POST", "/session", caps)["sessionId"]
 
-pub = make_driver(1440, 1000)
-pub.get("http://127.0.0.1:5500/")
-WebDriverWait(pub, 10).until(EC.visibility_of_element_located((By.CSS_SELECTOR, ".hero-title")))
-pub.find_element(By.CSS_SELECTOR, ".link-input-shell input").send_keys("https://github.com/sagehou/RegistryFlow/archive/refs/heads/main.tar.gz")
-pub.find_element(By.CSS_SELECTOR, ".link-panel button[type='submit']").click()
-shot(pub, "public-home-light")
+    def path(self, p):
+        return f"/session/{self.sid}{p}"
 
-pub.execute_script("localStorage.setItem('theme', 'dark')")
-pub.refresh()
-time.sleep(1)
-shot(pub, "public-home-dark")
+    def goto(self, url):
+        req("POST", self.path("/url"), {"url": url})
 
-pub.get("http://127.0.0.1:5500/images")
-shot(pub, "public-images")
-pub.get("http://127.0.0.1:5500/search")
-shot(pub, "public-search")
-pub.quit()
+    def script(self, code, args=None):
+        return req("POST", self.path("/execute/sync"), {"script": code, "args": args or []})
 
-mob = make_driver(390, 844)
-mob.get("http://127.0.0.1:5500/")
-shot(mob, "public-home-mobile")
-mob.quit()
+    def find(self, css):
+        return req("POST", self.path("/element"), {"using": "css selector", "value": css})
 
-admin = make_driver(1440, 960)
-admin.get("http://127.0.0.1:5501/")
-WebDriverWait(admin, 10).until(EC.visibility_of_element_located((By.CSS_SELECTOR, ".login-card")))
-time.sleep(0.4)
-admin.save_screenshot(str(OUT / "admin-login.png"))
-admin.find_element(By.CSS_SELECTOR, ".pass-field input").send_keys(PW)
-admin.find_element(By.CSS_SELECTOR, ".login-card button[type='submit']").click()
-WebDriverWait(admin, 10).until(EC.visibility_of_element_located((By.CSS_SELECTOR, ".stat-grid")))
-shot(admin, "admin-overview-light")
+    def find_all(self, css):
+        return req("POST", self.path("/elements"), {"using": "css selector", "value": css})
 
-for idx, name in [(1, "modules"), (2, "registries"), (3, "access"), (4, "config"), (5, "history"), (6, "settings")]:
-    admin.find_elements(By.CSS_SELECTOR, ".sidebar .nav-btn")[idx].click()
+    def el_path(self, el, sub):
+        return self.path("/element/" + el["element-6066-11e4-a52e-4f735466cecf"] + sub)
+
+    def click(self, el):
+        req("POST", self.el_path(el, "/click"), {})
+
+    def type(self, el, text):
+        req("POST", self.el_path(el, "/value"), {"text": text})
+
+    def wait_for(self, css, timeout=10):
+        end = time.time() + timeout
+        while time.time() < end:
+            try:
+                els = self.find_all(css)
+                if els:
+                    return els[0]
+            except Exception:
+                pass
+            time.sleep(0.2)
+        raise TimeoutError(css)
+
+    def shot(self, name, full=True):
+        time.sleep(0.6)
+        try:
+            req("POST", self.path("/execute/sync"), {"script": "return document.fonts.ready.then(()=>true)", "args": []})
+        except Exception:
+            pass
+        w = req("GET", self.path("/window/rect"))["width"]
+        if full:
+            h = req("POST", self.path("/execute/sync"), {"script": "return Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)", "args": []})
+            req("POST", self.path("/window/rect"), {"width": w, "height": min(max(int(h), 900), 3800)})
+            time.sleep(0.3)
+        b64 = req("GET", self.path("/screenshot"))
+        (OUT / f"{name}.png").write_bytes(base64.b64decode(b64))
+
+    def close(self):
+        try:
+            req("DELETE", self.path(""))
+        except Exception:
+            pass
+
+try:
+    pub = Browser(1440, 1000)
+    pub.goto("http://127.0.0.1:5500/")
+    pub.wait_for(".hero-title")
+    pub.type(pub.find(".link-input-shell input"), "https://github.com/sagehou/RegistryFlow/archive/refs/heads/main.tar.gz")
+    pub.click(pub.find(".link-panel button[type='submit']"))
+    pub.shot("public-home-light")
+
+    pub.script("localStorage.setItem('theme', 'dark')")
+    pub.goto("http://127.0.0.1:5500/")
+    pub.wait_for(".hero-title")
+    pub.type(pub.find(".link-input-shell input"), "https://github.com/sagehou/RegistryFlow/archive/refs/heads/main.tar.gz")
+    pub.click(pub.find(".link-panel button[type='submit']"))
+    pub.shot("public-home-dark")
+
+    pub.goto("http://127.0.0.1:5500/images")
+    pub.wait_for(".page-heading")
+    pub.shot("public-images")
+    pub.close()
+
+    mob = Browser(390, 844)
+    mob.goto("http://127.0.0.1:5500/")
+    mob.wait_for(".hero-title")
+    mob.shot("public-home-mobile")
+    mob.close()
+
+    admin = Browser(1440, 960)
+    admin.goto("http://127.0.0.1:5501/")
+    admin.wait_for(".login-card")
+    admin.shot("admin-login", full=False)
+    admin.type(admin.find(".pass-field input"), PW)
+    admin.click(admin.find(".login-card button[type='submit']"))
+    admin.wait_for(".stat-grid")
+    admin.shot("admin-overview-light")
+
+    for idx, name in [(1, "modules"), (2, "registries"), (3, "access"), (4, "config"), (5, "history"), (6, "settings")]:
+        admin.click(admin.find_all(".sidebar .nav-btn")[idx])
+        time.sleep(0.4)
+        admin.shot(f"admin-{name}")
+
+    admin.click(admin.find_all(".sidebar .nav-btn")[2])
+    time.sleep(0.4)
+    admin.click(admin.find_all(".clean-table tbody tr")[0])
     time.sleep(0.6)
-    shot(admin, f"admin-{name}")
+    admin.shot("admin-reg-modal", full=False)
 
-admin.find_elements(By.CSS_SELECTOR, ".sidebar .nav-btn")[2].click()
-time.sleep(0.5)
-admin.find_elements(By.CSS_SELECTOR, ".clean-table tbody tr")[0].click()
-time.sleep(0.8)
-admin.save_screenshot(str(OUT / "admin-reg-modal.png"))
-admin.quit()
+    admin.script("localStorage.setItem('theme', 'dark')")
+    admin.goto("http://127.0.0.1:5501/")
+    admin.wait_for(".stat-grid")
+    admin.click(admin.find(".topbar button[aria-label='切换主题']")) if admin.find_all(".topbar button[aria-label='切换主题']") else None
+    time.sleep(0.4)
+    admin.shot("admin-overview-dark")
 
-dark_d = make_driver(1440, 960)
-dark_d.get("http://127.0.0.1:5501/")
-WebDriverWait(dark_d, 10).until(EC.visibility_of_element_located((By.CSS_SELECTOR, ".login-card")))
-dark_d.find_element(By.CSS_SELECTOR, ".pass-field input").send_keys(PW)
-dark_d.find_element(By.CSS_SELECTOR, ".login-card button[type='submit']").click()
-WebDriverWait(dark_d, 10).until(EC.visibility_of_element_located((By.CSS_SELECTOR, ".stat-grid")))
-dark_d.find_element(By.CSS_SELECTOR, "button[aria-label='切换主题']").click()
-shot(dark_d, "admin-overview-dark")
-dark_d.quit()
-
-print("screenshots complete")
+    madmin = Browser(390, 844)
+    madmin.goto("http://127.0.0.1:5501/")
+    madmin.wait_for(".login-card")
+    madmin.type(madmin.find(".pass-field input"), PW)
+    madmin.click(madmin.find(".login-card button[type='submit']"))
+    madmin.wait_for(".stat-grid")
+    madmin.shot("admin-mobile-overview")
+    madmin.close()
+finally:
+    proc.terminate()
+print("done")
