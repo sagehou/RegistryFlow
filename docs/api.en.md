@@ -22,8 +22,12 @@ Except for login, all mutations require `X-RegistryFlow-Admin: 1`. Submit a comp
 
 | Endpoint | Purpose |
 |---|---|
-| POST /login | Form fields username and password. Returns 303 on success |
+| POST /login | Fields username and password. Without 2FA returns 303. With TOTP enabled, valid password alone returns 401 `totp_required` and a temporary `rf_preauth` cookie; resubmit with `otp` (6 digits) to get the session and 303 |
 | POST /logout | End the session |
+| GET /totp | Query whether 2FA is enabled (`{"enabled": true/false}`) |
+| POST /totp/enroll | Authenticated session call to begin enrollment; returns `secret` and `uri` |
+| POST /totp/activate | Submit `code` (current 6-digit code) to enable TOTP |
+| POST /totp/disable | Submit current `password` and current `code` to disable TOTP |
 | GET /status | Version, mode and disk sync status |
 | GET /metrics | Request, traffic and process metrics |
 | GET /config | Active source and ETag |
@@ -37,5 +41,7 @@ Except for login, all mutations require `X-RegistryFlow-Admin: 1`. Submit a comp
 For saves and rollbacks, send the ETag from GET /config unchanged in If-Match. Missing or stale tags return 428 or 412. For 409, check for disk changes or settings requiring a restart. A 422 response indicates invalid configuration.
 
 A nonempty access.proxy appears as `__REGISTRYFLOW_KEEP_PROXY__`. Submit the placeholder to retain the value or an empty string to clear it. Rollback restores the credentials stored in the snapshot.
+
+`rf_preauth` is scoped to `/api/v1/login`, expires after 5 minutes, and allows at most 5 wrong `otp` attempts; it grants no access to other endpoints. Successful logins persist the matched time step so a code cannot be replayed.
 
 Failed logins allow ten attempts per source and recover one attempt every three seconds. The global bucket holds 100 and recovers ten per second. Excess failed attempts return 429. Valid credentials still work.
