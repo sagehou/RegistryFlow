@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { AlertCircle, ArrowUpRight, Check, Copy, Link2 } from 'lucide-vue-next'
-import Button from '@/components/ui/Button.vue'
 import RegistryGuide from '@/components/RegistryGuide.vue'
 import { copyText } from '@/lib/utils'
 import { buildAccelerateResult } from '@/lib/accelerate'
