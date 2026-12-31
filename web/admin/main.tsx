@@ -4,7 +4,6 @@ import {
   Activity,
   Box,
   GitBranch,
-  Github,
   Sparkles,
   Download,
   AlertTriangle,
@@ -298,7 +297,7 @@ function Dashboard({ state, refresh }: { state: State; refresh: () => Promise<vo
 
   const moduleLabels: Record<string, { label: string; icon: typeof Layers }> = {
     registry: { label: "镜像代理", icon: Box },
-    github: { label: "GitHub 文件", icon: Github },
+    github: { label: "GitHub 文件", icon: FileCode2 },
     git: { label: "Git 拉取", icon: GitBranch },
     search: { label: "镜像搜索", icon: Search },
     huggingface: { label: "Hugging Face", icon: Sparkles },
