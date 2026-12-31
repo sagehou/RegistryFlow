@@ -159,7 +159,7 @@ func TestAdminTOTPEnrollAndTwoFactorLogin(t *testing.T) {
 	}
 
 	// Password alone must not issue a session
-	w = loginPOST(h, url.Values{"username": {"admin"}, "password": {testPassword}})
+	w = loginPOST(h, url.Values{"username": []string{"admin"}, "password": []string{testPassword}})
 	requireCode(t, w, http.StatusUnauthorized)
 	if !strings.Contains(w.Body.String(), "totp_required") || cookieByName(w, "rf_session") != nil {
 		t.Fatal("password alone granted session or missing totp_required", w.Body.String())
@@ -179,12 +179,12 @@ func TestAdminTOTPEnrollAndTwoFactorLogin(t *testing.T) {
 	code := formatCode(totpAt(key, time.Now().Add(totpPeriod*time.Second)))
 	// Wrong OTP is rejected and grant survives a single mistake
 	wrongOTP := formatCode((hotpCode(key, uint64(time.Now().Unix()/totpPeriod)) + 1) % 1000000)
-	w = loginPOST(h, url.Values{"username": {"admin"}, "password": {testPassword}, "otp": {wrongOTP}}, pre)
+	w = loginPOST(h, url.Values{"username": []string{"admin"}, "password": []string{testPassword}, "otp": []string{wrongOTP}}, pre)
 	requireCode(t, w, http.StatusUnauthorized)
 	if !strings.Contains(w.Body.String(), "invalid_totp") {
 		t.Fatal("expected invalid_totp", w.Body.String())
 	}
-	w = loginPOST(h, url.Values{"username": {"admin"}, "password": {testPassword}, "otp": {code}}, pre)
+	w = loginPOST(h, url.Values{"username": []string{"admin"}, "password": []string{testPassword}, "otp": []string{code}}, pre)
 	requireCode(t, w, http.StatusSeeOther)
 	fullSession := cookieByName(w, "rf_session")
 	if fullSession == nil || fullSession.Value == session.Value {
@@ -195,7 +195,7 @@ func TestAdminTOTPEnrollAndTwoFactorLogin(t *testing.T) {
 		t.Fatal("preauth cookie was not cleared")
 	}
 	// Reusing the same TOTP code is blocked
-	w = loginPOST(h, url.Values{"username": {"admin"}, "password": {testPassword}, "otp": {code}}, preAuthFromStoreHelper(h, t, testPassword))
+	w = loginPOST(h, url.Values{"username": []string{"admin"}, "password": []string{testPassword}, "otp": []string{code}}, preAuthFromStoreHelper(h, t, testPassword))
 	requireCode(t, w, http.StatusUnauthorized)
 	if !strings.Contains(w.Body.String(), "invalid_totp") {
 		t.Fatal("replay was not rejected", w.Body.String())
@@ -211,7 +211,7 @@ func TestAdminTOTPEnrollAndTwoFactorLogin(t *testing.T) {
 
 func preAuthFromStoreHelper(h http.Handler, t *testing.T, password string) *http.Cookie {
 	t.Helper()
-	w := loginPOST(h, url.Values{"username": {"admin"}, "password": {{testPassword}}})
+	w := loginPOST(h, url.Values{"username": []string{"admin"}, "password": []string{testPassword}})
 	requireCode(t, w, http.StatusUnauthorized)
 	return cookieByName(w, "rf_preauth")
 }
